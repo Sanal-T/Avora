@@ -9,6 +9,7 @@ from app.models.design import Design, DesignStatusHistory, DesignVersion
 from app.models.enquiry import Enquiry
 from app.schemas.design import DesignCreate, DesignRead, DesignStatusUpdate, DesignSummaryResponse, DesignUpdate, DesignVersionCreate, DesignVersionRead
 from app.services import audit_service
+from app.sync.mirror_readers import get_sync_design_counts, list_sync_designs_as_read
 
 
 VALID_DESIGN_STATUSES = [
@@ -104,15 +105,25 @@ def list_designs(
     if not compact:
         options.append(selectinload(Design.versions).joinedload(DesignVersion.submitted_by))
 
-    items = (
+    native_items = (
         query.options(*options)
         .order_by(Design.created_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
         .all()
     )
-    total = len(items) if page == 1 and len(items) < page_size else query.count()
-    return total, [_to_design_read(item, include_versions=not compact) for item in items]
+    combined: list[DesignRead] = [_to_design_read(item, include_versions=not compact) for item in native_items]
+    combined.extend(
+        list_sync_designs_as_read(
+            db,
+            status_filter=status_filter,
+            search=search,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    )
+    combined.sort(key=lambda x: x.created_at, reverse=True)
+    total = len(combined)
+    start = (page - 1) * page_size
+    return total, combined[start : start + page_size]
 
 
 def get_design(db: Session, design_id: uuid.UUID) -> Design:
@@ -294,11 +305,12 @@ def get_design_summary(db: Session, date_from: date | None = None, date_to: date
         ),
     ).first()
 
-    total = stats[0] if stats else 0
-    pending = stats[1] if stats else 0
-    in_progress = stats[2] if stats else 0
-    completed = stats[3] if stats else 0
-    overdue = stats[4] if stats else 0
+    sync_counts = get_sync_design_counts(db, date_from=date_from, date_to=date_to)
+    total = (stats[0] if stats else 0) + sync_counts["total"]
+    pending = (stats[1] if stats else 0) + sync_counts["pending"]
+    in_progress = (stats[2] if stats else 0) + sync_counts["in_progress"]
+    completed = (stats[3] if stats else 0) + sync_counts["completed"]
+    overdue = (stats[4] if stats else 0) + sync_counts["overdue"]
 
     return DesignSummaryResponse(
         total_designs=total,

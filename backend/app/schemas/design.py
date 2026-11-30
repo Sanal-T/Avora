@@ -66,6 +66,8 @@ class DesignRead(DesignBase):
     id: uuid.UUID
     design_number: str
     status: str
+    is_read_only: bool = False
+    source_system: str | None = None
     actual_hours: Decimal | None = None
     completed_at: datetime | None = None
     created_at: datetime

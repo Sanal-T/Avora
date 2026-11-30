@@ -5,9 +5,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, literal, select, union_all
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.deps import get_current_active_user, get_db
+from app.api.deps import get_current_active_user, get_db, require_roles
 from app.api.routes.accounts import FINANCE_VIEW_ROLES
 from app.models.auth import Department, User
 from app.models.customer import Customer
@@ -17,6 +18,9 @@ from app.models.feedback import Feedback
 from app.models.labour import LabourRequest, Worker
 from app.models.production import WorkOrder
 from app.models.quotation import Quotation, QuotationFollowUp, QuotationStatusHistory
+from app.api.routes.sync_mirrors import READ_ROLES
+from app.models.sync_mirrors import SyncComplaint, SyncDesignTask, SyncEnquiry, SyncQuotation, SyncWorkConfirmed
+from app.sync.source_readers import original_activity_rows, original_staff_names, read_original_rows, uses_original_databases
 from app.services import (
     accounts_service,
     design_service,
@@ -219,23 +223,34 @@ def build_department_summaries_with_data(
     }
 
     if include_accounts:
-        a_sum = accounts_service.get_accounts_summary(db)
-        acc_card = DepartmentSummary(
-            id="accounts",
-            name="Accounts",
-            primary_value=_format_inr(a_sum.total_invoiced),
-            primary_label="Total invoiced",
-            metrics=[
-                Metric(label="Received", value=_format_inr(a_sum.total_received)),
-                Metric(label="Outstanding", value=_format_inr(a_sum.outstanding_balance)),
-                Metric(label="Overdue", value=str(a_sum.overdue_payments)),
-            ],
-            trend=f"{a_sum.collection_rate}% collected",
-        )
-        summaries.append(acc_card)
-        raw_data["accounts"] = a_sum
+        try:
+            with db.begin_nested():
+                a_sum = accounts_service.get_accounts_summary(db)
+        except ProgrammingError as exc:
+            if getattr(exc.orig, "pgcode", None) != "42501":
+                raise
+            summaries.append(DepartmentSummary(
+                id="accounts", name="Accounts", primary_value="Unavailable",
+                primary_label="Total invoiced", metrics=[], trend="Database access restricted",
+            ))
+        else:
+            acc_card = DepartmentSummary(
+                id="accounts",
+                name="Accounts",
+                primary_value=_format_inr(a_sum.total_invoiced),
+                primary_label="Total invoiced",
+                metrics=[
+                    Metric(label="Received", value=_format_inr(a_sum.total_received)),
+                    Metric(label="Outstanding", value=_format_inr(a_sum.outstanding_balance)),
+                    Metric(label="Overdue", value=str(a_sum.overdue_payments)),
+                ],
+                trend=f"{a_sum.collection_rate}% collected",
+            )
+            summaries.append(acc_card)
+            raw_data["accounts"] = a_sum
 
-    summaries.append(fb_card)
+    lab_card, raw_data["labour"] = _build_labour_summary(db)
+    summaries.extend([fb_card, lab_card])
     return summaries, raw_data
 
 
@@ -378,14 +393,53 @@ def build_recent_activities(db: Session) -> list[ActivityItem]:
         .order_by(Enquiry.created_at.desc())
         .limit(6)
     )
+    sq_sel = (
+        select(
+            func.coalesce(SyncQuotation.source_updated_at, SyncQuotation.last_synced_at).label("ts"),
+            literal("Quotation").label("category"),
+            func.coalesce(SyncQuotation.quote_no, SyncQuotation.quote_id, SyncQuotation.source_pk).label("ref_num"),
+            func.coalesce(SyncQuotation.approval_status, SyncQuotation.source_status, "Pending").label("status_val"),
+            func.coalesce(SyncQuotation.client_name, "").label("extra_text"),
+        )
+        .where(SyncQuotation.is_deleted == False)
+        .order_by(func.coalesce(SyncQuotation.source_updated_at, SyncQuotation.last_synced_at).desc())
+        .limit(6)
+    )
+    se_sel = (
+        select(
+            func.coalesce(SyncEnquiry.source_updated_at, SyncEnquiry.last_synced_at).label("ts"),
+            literal("Enquiry").label("category"),
+            func.concat("ENQ-", func.coalesce(SyncEnquiry.sl_no, 0)).label("ref_num"),
+            func.coalesce(SyncEnquiry.source_status, "Pending").label("status_val"),
+            func.coalesce(SyncEnquiry.client_name, "Client").label("extra_text"),
+        )
+        .where(SyncEnquiry.is_deleted == False)
+        .order_by(func.coalesce(SyncEnquiry.source_updated_at, SyncEnquiry.last_synced_at).desc())
+        .limit(6)
+    )
+    sd_sel = (
+        select(
+            func.coalesce(SyncDesignTask.source_updated_at, SyncDesignTask.last_synced_at).label("ts"),
+            literal("Design").label("category"),
+            func.concat("TSK-", SyncDesignTask.source_pk).label("ref_num"),
+            func.coalesce(SyncDesignTask.source_status, "Pending").label("status_val"),
+            func.coalesce(SyncDesignTask.title, "").label("extra_text"),
+        )
+        .where(SyncDesignTask.is_deleted == False, SyncDesignTask.is_break == False)
+        .order_by(func.coalesce(SyncDesignTask.source_updated_at, SyncDesignTask.last_synced_at).desc())
+        .limit(6)
+    )
 
-    combined = union_all(
-        select(q_sel.subquery()),
-        select(d_sel.subquery()),
-        select(w_sel.subquery()),
-        select(e_sel.subquery()),
-    ).subquery()
-    rows = db.execute(select(combined).order_by(combined.c.ts.desc()).limit(6)).fetchall()
+    queries = [q_sel, d_sel, w_sel, e_sel]
+    direct = uses_original_databases(db)
+    if not direct:
+        queries.extend([sq_sel, se_sel, sd_sel])
+    combined = union_all(*(select(query.subquery()) for query in queries)).subquery()
+    rows = list(db.execute(select(combined).order_by(combined.c.ts.desc()).limit(6)))
+    if direct:
+        rows.extend(original_activity_rows())
+        rows.sort(key=lambda row: _normalize_dt(_coerce_dt(row.ts)), reverse=True)
+        rows = rows[:6]
 
     activities: list[ActivityItem] = []
     for row in rows:
@@ -432,7 +486,7 @@ def get_overview(
 
     snapshot = OverallBusinessSnapshot(
         active_pipeline_value=_format_inr(q_summary.total_value),
-        open_work_count=prod_summary.active_work_orders + des_summary.in_progress_designs,
+        open_work_count=prod_summary.active_work_orders + des_summary.in_progress_designs + q_summary.pending_quotations,
         needs_attention_count=prod_summary.delayed_work_orders + q_summary.pending_follow_ups,
     )
 
@@ -509,3 +563,37 @@ def get_department_summary(
         )
 
     raise HTTPException(status_code=404, detail="Unknown dashboard department")
+
+
+REGISTER_FIELDS = {
+    "quotations": (SyncQuotation, "quote_no quote_id quote_version project_name client_name selected_option_label active_option_index source_rounded_total source_tax_amount include_tax source_grand_total source_status approval_status"),
+    "enquiries": (SyncEnquiry, "sl_no project_name client_name designer_name linked_task_source_pk source_status"),
+    "designs": (SyncDesignTask, "title assignee_source_pk task_date priority source_status"),
+    "work-confirmed": (SyncWorkConfirmed, "job_card_no project_name client_name confirmed_quotation_no quotation_amount production_status"),
+    "complaints": (SyncComplaint, "sl_no client_name complaint_details rectified_by source_status"),
+}
+
+
+@router.get("/registers/{register}")
+def get_operational_register(
+    register: str,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_roles(READ_ROLES))],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: int = Query(1, ge=1),
+):
+    if register not in REGISTER_FIELDS:
+        raise HTTPException(404, "Unknown register")
+    model, fields = REGISTER_FIELDS[register]
+    size = 20
+    rows = read_original_rows(db, model, date_from, date_to, records=True, offset=(page - 1) * size, limit=size + 1)
+    names = original_staff_names() if model is SyncDesignTask else {}
+    items = []
+    for row in rows[:size]:
+        item = {field: getattr(row, field) for field in fields.split()}
+        item.update(id=row.source_pk, source_pk=row.source_pk)
+        if model is SyncDesignTask:
+            item["assignee_name"] = names.get(row.assignee_source_pk)
+        items.append(item)
+    return {"items": items, "has_more": len(rows) > size}

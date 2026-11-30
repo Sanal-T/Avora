@@ -12,6 +12,7 @@ from app.models.production import WorkOrder, WorkOrderStatusHistory
 from app.models.project import ProjectStatusHistory
 from app.models.quotation import Quotation, QuotationFollowUp, QuotationItem, QuotationRevision, QuotationStatusHistory
 from app.services import audit_service, project_service
+from app.sync.mirror_readers import get_sync_quotation_stats, list_sync_quotations_as_read
 from app.schemas.quotation import (
     QuotationCreate,
     QuotationFollowUpCreate,
@@ -195,22 +196,33 @@ def list_quotations(
     elif include_follow_ups:
         options.append(selectinload(Quotation.follow_ups).joinedload(QuotationFollowUp.assigned_employee))
 
-    items = (
+    native_items = (
         query.options(*options)
         .order_by(Quotation.created_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
         .all()
     )
-    total = len(items) if page == 1 and len(items) < page_size else query.count()
-    return total, [
+    combined: list[QuotationRead] = [
         _to_quotation_read(
             item,
             include_details=not compact,
             include_follow_ups=(not compact) or include_follow_ups,
         )
-        for item in items
+        for item in native_items
     ]
+    combined.extend(
+        list_sync_quotations_as_read(
+            db,
+            status_filter=status_filter,
+            search=search,
+            date_from=date_from,
+            date_to=date_to,
+            include_details=not compact,
+        )
+    )
+    combined.sort(key=lambda x: x.created_at, reverse=True)
+    total = len(combined)
+    start = (page - 1) * page_size
+    return total, combined[start : start + page_size]
 
 
 def get_quotation(db: Session, quotation_id: uuid.UUID) -> Quotation:
@@ -627,11 +639,12 @@ def get_quotation_summary(db: Session, date_from: date | None = None, date_to: d
         func.count(case((Quotation.status == "Converted", 1))),
     ).first()
 
-    total_count = total_stats[0] if total_stats else 0
-    total_val = total_stats[1] if total_stats else Decimal("0.00")
-    approved_count = total_stats[2] if total_stats else 0
-    approved_val = total_stats[3] if total_stats else Decimal("0.00")
-    pending_count = total_stats[4] if total_stats else 0
+    sync_stats = get_sync_quotation_stats(db, date_from=date_from, date_to=date_to)
+    total_count = (total_stats[0] if total_stats else 0) + sync_stats["total_count"]
+    total_val = (total_stats[1] if total_stats else Decimal("0.00")) + sync_stats["total_value"]
+    approved_count = (total_stats[2] if total_stats else 0) + sync_stats["approved_count"]
+    approved_val = (total_stats[3] if total_stats else Decimal("0.00")) + sync_stats["approved_value"]
+    pending_count = (total_stats[4] if total_stats else 0) + sync_stats["pending_count"]
     converted_count = total_stats[5] if total_stats else 0
 
     pending_follow_ups = (

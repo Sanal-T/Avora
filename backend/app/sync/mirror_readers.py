@@ -1,0 +1,467 @@
+from datetime import date, datetime, time, timezone
+from decimal import Decimal
+
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+from app.models.sync_mirrors import (
+    SyncComplaint,
+    SyncDesignTask,
+    SyncEnquiry,
+    SyncQuotation,
+    SyncStaffDirectory,
+    SyncWorkConfirmed,
+)
+from app.sync.source_readers import original_staff_names, read_original_rows, uses_original_databases
+from app.schemas.design import DesignRead
+from app.schemas.enquiry import EnquiryRead
+from app.schemas.feedback import FeedbackRead
+from app.schemas.quotation import QuotationItemRead, QuotationRead
+
+
+def _dt_range_bounds(date_from: date | None, date_to: date | None) -> tuple[datetime | None, datetime | None]:
+    start = datetime.combine(date_from, time.min, tzinfo=timezone.utc) if date_from else None
+    end = datetime.combine(date_to, time.max, tzinfo=timezone.utc) if date_to else None
+    return start, end
+
+
+def map_sync_enquiry_status(raw_status: str | None) -> str:
+    s = (raw_status or "").strip().lower()
+    if s in {"confirmed", "completed", "converted", "approved", "job card"}:
+        return "Converted"
+    if s in {"designing", "qualified", "quoted", "quote requested", "in progress"}:
+        return "Qualified"
+    if s in {"rejected", "cancelled", "lost"}:
+        return "Rejected"
+    return "Pending"
+
+
+def map_sync_design_status(raw_status: str | None) -> str:
+    s = (raw_status or "").strip().lower()
+    if s in {"completed", "approved", "done"}:
+        return "Completed"
+    if s in {"in_progress", "in progress", "active", "working"}:
+        return "In Progress"
+    if s in {"cancelled", "rejected"}:
+        return "Cancelled"
+    return "Assigned"
+
+
+def map_sync_quotation_status(source_status: str | None, approval_status: str | None) -> str:
+    app = (approval_status or "").strip().lower()
+    src = (source_status or "").strip().lower()
+    if app == "approved" or src == "forwarded to front office":
+        return "Approved"
+    if app in {"rejected", "cancelled"}:
+        return "Rejected"
+    if src in {"estimator part", "fo/coordinator part"}:
+        return "Awaiting Response"
+    return "Draft"
+
+
+def map_sync_complaint_status(raw_status: str | None) -> str:
+    s = (raw_status or "").strip().lower()
+    if s in {"rectified", "closed", "resolved", "settled"}:
+        return "Closed"
+    if s in {"reviewed", "in progress"}:
+        return "Reviewed"
+    return "Awaiting"
+
+
+def get_sync_enquiry_counts(
+    db: Session, date_from: date | None = None, date_to: date | None = None
+) -> dict[str, int]:
+    if uses_original_databases(db):
+        rows = read_original_rows(db, SyncEnquiry, date_from, date_to)
+    else:
+        q = db.query(SyncEnquiry).filter(SyncEnquiry.is_deleted.is_(False))
+        if date_from:
+            q = q.filter(func.coalesce(SyncEnquiry.start_date, func.date(SyncEnquiry.last_synced_at)) >= date_from)
+        if date_to:
+            q = q.filter(func.coalesce(SyncEnquiry.start_date, func.date(SyncEnquiry.last_synced_at)) <= date_to)
+        rows = q.all()
+    counts = {"total": len(rows), "qualified": 0, "pending": 0, "converted": 0, "rejected": 0}
+    for r in rows:
+        mapped = map_sync_enquiry_status(r.source_status)
+        if mapped == "Converted":
+            counts["converted"] += 1
+        elif mapped == "Qualified":
+            counts["qualified"] += 1
+        elif mapped == "Rejected":
+            counts["rejected"] += 1
+        else:
+            counts["pending"] += 1
+    return counts
+
+
+def list_sync_enquiries_as_read(
+    db: Session,
+    *,
+    status_filter: str | None = None,
+    search: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> list[EnquiryRead]:
+    if uses_original_databases(db):
+        rows = read_original_rows(db, SyncEnquiry, date_from, date_to, records=True, search=search)
+    else:
+        q = db.query(SyncEnquiry).filter(SyncEnquiry.is_deleted.is_(False))
+        if date_from:
+            q = q.filter(func.coalesce(SyncEnquiry.start_date, func.date(SyncEnquiry.last_synced_at)) >= date_from)
+        if date_to:
+            q = q.filter(func.coalesce(SyncEnquiry.start_date, func.date(SyncEnquiry.last_synced_at)) <= date_to)
+        if search:
+            term = f"%{search.strip()}%"
+            q = q.filter(
+                or_(
+                    SyncEnquiry.project_name.ilike(term),
+                    SyncEnquiry.client_name.ilike(term),
+                    SyncEnquiry.quotation_number.ilike(term),
+                    SyncEnquiry.job_card_no.ilike(term),
+                )
+            )
+        rows = q.order_by(SyncEnquiry.sl_no.desc().nullslast(), SyncEnquiry.source_pk.desc()).all()
+    out: list[EnquiryRead] = []
+    for r in rows:
+        mapped_status = map_sync_enquiry_status(r.source_status)
+        if status_filter and mapped_status != status_filter and (r.source_status or "") != status_filter:
+            continue
+        ts = r.source_created_at or r.last_synced_at
+        out.append(
+            EnquiryRead(
+                id=r.id,
+                customer_id=r.avora_customer_id,
+                assigned_employee_id=None,
+                source="Designer Task Scheduler",
+                enquiry_type=r.department or r.sub_category,
+                requirement_summary=r.project_name or f"Enquiry #{r.sl_no or r.source_pk}",
+                estimated_budget=r.quotation_amount,
+                priority=(r.priority or "Medium").title(),
+                next_follow_up_date=r.target_date,
+                remarks=r.remarks,
+                enquiry_number=f"ENQ-{r.sl_no or r.source_pk}",
+                status=mapped_status,
+                is_read_only=True,
+                source_system=r.source_system,
+                created_at=ts,
+                updated_at=r.source_updated_at or r.last_synced_at,
+                customer_name=r.client_name,
+                customer_company=r.site_location,
+                assigned_employee_name=r.designer_name,
+                status_history=[],
+            )
+        )
+    return out
+
+
+def get_sync_design_counts(
+    db: Session, date_from: date | None = None, date_to: date | None = None
+) -> dict[str, int]:
+    if uses_original_databases(db):
+        rows = read_original_rows(db, SyncDesignTask, date_from, date_to)
+    else:
+        q = db.query(SyncDesignTask).filter(SyncDesignTask.is_deleted.is_(False), SyncDesignTask.is_break.is_(False))
+        if date_from:
+            q = q.filter(func.coalesce(SyncDesignTask.task_date, func.date(SyncDesignTask.last_synced_at)) >= date_from)
+        if date_to:
+            q = q.filter(func.coalesce(SyncDesignTask.task_date, func.date(SyncDesignTask.last_synced_at)) <= date_to)
+        rows = q.all()
+    now_utc = datetime.now(timezone.utc)
+    counts = {"total": len(rows), "pending": 0, "in_progress": 0, "completed": 0, "overdue": 0}
+    for r in rows:
+        mapped = map_sync_design_status(r.source_status)
+        if mapped == "Completed":
+            counts["completed"] += 1
+        elif mapped == "In Progress":
+            counts["in_progress"] += 1
+        elif mapped != "Cancelled":
+            counts["pending"] += 1
+        if mapped not in {"Completed", "Cancelled"} and r.deadline_at and r.deadline_at < now_utc:
+            counts["overdue"] += 1
+    return counts
+
+
+def list_sync_designs_as_read(
+    db: Session,
+    *,
+    status_filter: str | None = None,
+    search: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> list[DesignRead]:
+    staff_names = original_staff_names() if uses_original_databases(db) else {s.source_pk: s.name for s in db.query(SyncStaffDirectory).all()}
+    if uses_original_databases(db):
+        rows = read_original_rows(db, SyncDesignTask, date_from, date_to, records=True, search=search)
+    else:
+        q = db.query(SyncDesignTask).filter(SyncDesignTask.is_deleted.is_(False), SyncDesignTask.is_break.is_(False))
+        if date_from:
+            q = q.filter(func.coalesce(SyncDesignTask.task_date, func.date(SyncDesignTask.last_synced_at)) >= date_from)
+        if date_to:
+            q = q.filter(func.coalesce(SyncDesignTask.task_date, func.date(SyncDesignTask.last_synced_at)) <= date_to)
+        if search:
+            term = f"%{search.strip()}%"
+            q = q.filter(or_(SyncDesignTask.title.ilike(term), SyncDesignTask.description.ilike(term)))
+        rows = q.order_by(SyncDesignTask.task_date.desc().nullslast(), SyncDesignTask.source_pk.desc()).all()
+    out: list[DesignRead] = []
+    for r in rows:
+        mapped = map_sync_design_status(r.source_status)
+        if status_filter and mapped != status_filter and (r.source_status or "") != status_filter:
+            continue
+        ts = r.source_created_at or r.last_synced_at
+        actual_hrs = (
+            Decimal(str(round((r.total_active_seconds or 0) / 3600, 2)))
+            if r.total_active_seconds
+            else Decimal("0.00")
+        )
+        out.append(
+            DesignRead(
+                id=r.id,
+                design_number=f"TSK-{r.source_pk}",
+                enquiry_id=None,
+                project_id=None,
+                assigned_designer_id=None,
+                title=r.title or f"Design Task #{r.source_pk}",
+                description=r.description,
+                site_location=None,
+                priority=(r.priority or "Medium").title(),
+                approval_status="Approved" if mapped == "Completed" else "Pending",
+                status=mapped,
+                is_read_only=True,
+                source_system=r.source_system,
+                actual_hours=actual_hrs,
+                completed_at=r.completed_at,
+                created_at=ts,
+                updated_at=r.source_updated_at or r.last_synced_at,
+                enquiry_number=None,
+                assigned_designer_name=staff_names.get(r.assignee_source_pk or ""),
+                versions=[],
+            )
+        )
+    return out
+
+
+def get_sync_quotation_stats(
+    db: Session, date_from: date | None = None, date_to: date | None = None
+) -> dict:
+    if uses_original_databases(db):
+        rows = read_original_rows(db, SyncQuotation, date_from, date_to)
+    else:
+        q = db.query(SyncQuotation).filter(SyncQuotation.is_deleted.is_(False))
+        if date_from:
+            q = q.filter(func.coalesce(SyncQuotation.quote_date, func.date(SyncQuotation.last_synced_at)) >= date_from)
+        if date_to:
+            q = q.filter(func.coalesce(SyncQuotation.quote_date, func.date(SyncQuotation.last_synced_at)) <= date_to)
+        rows = q.all()
+    total_val = Decimal("0.00")
+    approved_val = Decimal("0.00")
+    approved_cnt = 0
+    pending_cnt = 0
+    for r in rows:
+        val = r.source_grand_total if r.source_grand_total is not None else Decimal("0.00")
+        total_val += val
+        mapped = map_sync_quotation_status(r.source_status, r.approval_status)
+        if mapped == "Approved":
+            approved_cnt += 1
+            approved_val += val
+        elif mapped in {"Draft", "Awaiting Response"}:
+            pending_cnt += 1
+    return {
+        "total_count": len(rows),
+        "total_value": total_val,
+        "approved_count": approved_cnt,
+        "approved_value": approved_val,
+        "pending_count": pending_cnt,
+    }
+
+
+def list_sync_quotations_as_read(
+    db: Session,
+    *,
+    status_filter: str | None = None,
+    search: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    include_details: bool = False,
+) -> list[QuotationRead]:
+    if uses_original_databases(db):
+        rows = read_original_rows(db, SyncQuotation, date_from, date_to, records=True, search=search, include_details=include_details)
+    else:
+        q = db.query(SyncQuotation).filter(SyncQuotation.is_deleted.is_(False))
+        if date_from:
+            q = q.filter(func.coalesce(SyncQuotation.quote_date, func.date(SyncQuotation.last_synced_at)) >= date_from)
+        if date_to:
+            q = q.filter(func.coalesce(SyncQuotation.quote_date, func.date(SyncQuotation.last_synced_at)) <= date_to)
+        if search:
+            term = f"%{search.strip()}%"
+            q = q.filter(
+                or_(
+                    SyncQuotation.quote_no.ilike(term),
+                    SyncQuotation.quote_id.ilike(term),
+                    SyncQuotation.project_name.ilike(term),
+                    SyncQuotation.client_name.ilike(term),
+                )
+            )
+        rows = q.order_by(
+        SyncQuotation.quote_date.desc().nullslast(),
+        SyncQuotation.source_updated_at.desc().nullslast(),
+    ).all()
+    out: list[QuotationRead] = []
+    for r in rows:
+        mapped = map_sync_quotation_status(r.source_status, r.approval_status)
+        if status_filter and mapped != status_filter and (r.source_status or "") != status_filter:
+            continue
+        ts = r.source_created_at or r.last_synced_at
+        items: list[QuotationItemRead] = []
+        if include_details and isinstance(r.selected_option_items, list):
+            for idx, it in enumerate(r.selected_option_items):
+                if isinstance(it, dict):
+                    items.append(
+                        QuotationItemRead(
+                            id=r.id,
+                            item_code=str(it.get("code") or f"ITEM-{idx + 1}"),
+                            description=str(it.get("name") or it.get("description") or "Quotation Item"),
+                            quantity=Decimal(str(it.get("qty") or it.get("quantity") or 1)),
+                            unit=str(it.get("unit") or "Nos"),
+                            unit_price=Decimal(str(it.get("rate") or it.get("unit_price") or it.get("total") or 0)),
+                            total_price=Decimal(str(it.get("total") or 0)),
+                            sort_order=idx,
+                        )
+                    )
+        grand = r.source_grand_total if r.source_grand_total is not None else Decimal("0.00")
+        rounded = r.source_rounded_total if r.source_rounded_total is not None else grand
+        tax_amt = r.source_tax_amount if r.source_tax_amount is not None else Decimal("0.00")
+        tax_pct = r.source_tax_percent if r.source_tax_percent is not None else Decimal("0.00")
+        out.append(
+            QuotationRead(
+                id=r.id,
+                quotation_number=r.quote_no or r.quote_id or r.source_pk,
+                revision_number=r.quote_version or 1,
+                enquiry_id=None,
+                design_id=None,
+                project_id=None,
+                customer_id=r.avora_customer_id,
+                status=mapped,
+                is_read_only=True,
+                source_system=r.source_system,
+                subtotal=rounded,
+                discount_rate=Decimal("0.00"),
+                discount_amount=Decimal("0.00"),
+                tax_rate=tax_pct,
+                tax_amount=tax_amt,
+                total_amount=grand,
+                approved_value=grand if mapped == "Approved" else None,
+                currency="INR",
+                sent_date=r.quote_date,
+                valid_until=None,
+                approved_at=r.approved_at,
+                rejection_reason=None,
+                remarks=f"{r.project_name or ''} ({r.selected_option_label or 'Option 1'})".strip(),
+                created_at=ts,
+                updated_at=r.source_updated_at or r.last_synced_at,
+                customer_name=r.client_name,
+                customer_company=r.place,
+                items=items,
+                revisions=[],
+                follow_ups=[],
+                has_work_order=False,
+            )
+        )
+    return out
+
+
+def get_sync_production_counts(
+    db: Session, date_from: date | None = None, date_to: date | None = None
+) -> dict[str, int]:
+    if uses_original_databases(db):
+        rows = read_original_rows(db, SyncWorkConfirmed, date_from, date_to)
+    else:
+        q = db.query(SyncWorkConfirmed).filter(SyncWorkConfirmed.is_deleted.is_(False))
+        if date_from:
+            q = q.filter(func.coalesce(SyncWorkConfirmed.job_card_date, func.date(SyncWorkConfirmed.last_synced_at)) >= date_from)
+        if date_to:
+            q = q.filter(func.coalesce(SyncWorkConfirmed.job_card_date, func.date(SyncWorkConfirmed.last_synced_at)) <= date_to)
+        rows = q.all()
+    active = 0
+    completed = 0
+    for r in rows:
+        st = (r.production_status or "").strip().lower()
+        if st in {"completed", "delivered", "closed"}:
+            completed += 1
+        else:
+            active += 1
+    return {"total": len(rows), "active": active, "completed": completed}
+
+
+def get_sync_complaint_counts(
+    db: Session, date_from: date | None = None, date_to: date | None = None
+) -> dict[str, int]:
+    if uses_original_databases(db):
+        rows = read_original_rows(db, SyncComplaint, date_from, date_to)
+    else:
+        q = db.query(SyncComplaint).filter(SyncComplaint.is_deleted.is_(False))
+        if date_from:
+            q = q.filter(func.coalesce(SyncComplaint.complaint_date, func.date(SyncComplaint.last_synced_at)) >= date_from)
+        if date_to:
+            q = q.filter(func.coalesce(SyncComplaint.complaint_date, func.date(SyncComplaint.last_synced_at)) <= date_to)
+        rows = q.all()
+    received = 0
+    awaiting = 0
+    for r in rows:
+        if map_sync_complaint_status(r.source_status) in {"Closed", "Reviewed"}:
+            received += 1
+        else:
+            awaiting += 1
+    return {"total": len(rows), "received": received, "awaiting": awaiting}
+
+
+def list_sync_complaints_as_feedback_read(
+    db: Session,
+    *,
+    status_filter: str | None = None,
+    category: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> list[FeedbackRead]:
+    if uses_original_databases(db):
+        rows = read_original_rows(db, SyncComplaint, date_from, date_to, records=True, search=category)
+    else:
+        q = db.query(SyncComplaint).filter(SyncComplaint.is_deleted.is_(False))
+        if date_from:
+            q = q.filter(func.coalesce(SyncComplaint.complaint_date, func.date(SyncComplaint.last_synced_at)) >= date_from)
+        if date_to:
+            q = q.filter(func.coalesce(SyncComplaint.complaint_date, func.date(SyncComplaint.last_synced_at)) <= date_to)
+        if category:
+            q = q.filter(SyncComplaint.category.ilike(f"%{category.strip()}%"))
+        rows = q.order_by(SyncComplaint.sl_no.desc().nullslast()).all()
+    out: list[FeedbackRead] = []
+    for r in rows:
+        mapped = map_sync_complaint_status(r.source_status)
+        if status_filter and mapped != status_filter and (r.source_status or "") != status_filter:
+            continue
+        ts = r.source_created_at or r.last_synced_at
+        out.append(
+            FeedbackRead(
+                id=r.id,
+                customer_id=None,
+                work_order_id=None,
+                project_id=None,
+                category=r.category or "Complaint",
+                rating=None,
+                comments=r.complaint_details,
+                suggestions=None,
+                complaints=r.complaint_details,
+                status=mapped,
+                is_read_only=True,
+                source_system=r.source_system,
+                internal_review=f"Rectified by: {r.rectified_by}" if r.rectified_by else None,
+                resolution_notes=r.resolution_notes,
+                received_at=ts,
+                resolved_at=datetime.combine(r.rectified_date, time.min, tzinfo=timezone.utc) if r.rectified_date else None,
+                created_at=ts,
+                updated_at=r.source_updated_at or r.last_synced_at,
+                customer_name=r.client_name,
+                customer_company=r.client_phone,
+                work_order_number=r.linked_task_title,
+            )
+        )
+    return out

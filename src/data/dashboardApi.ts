@@ -157,30 +157,25 @@ export async function getDashboardOverview({
   const url = `/api/dashboard/overview${parameters.size ? `?${parameters.toString()}` : ''}`
   
   const fetchPromise = (async () => {
-    try {
-      const overview = await apiFetch<any>(url)
-      if (overview && overview.departments) {
-        const result: DashboardOverviewResponse = {
-          source: overview.source || 'database',
-          departments: overview.departments.map(toDepartment),
-          snapshot: overview.snapshot,
-          actionItems: overview.action_items,
-          recentActivities: overview.recent_activities,
-        }
-        overviewCache.set(cacheKey, { data: result, timestamp: Date.now() })
-        return result
-      }
-    } catch (err) {
-      console.warn('Backend overview endpoint unreachable or unauthorized:', err)
+    const overview = await apiFetch<any>(url)
+    if (!overview?.snapshot || !Array.isArray(overview.departments)) {
+      throw new Error('Invalid dashboard overview')
     }
-
-    return getMockOverview(selectedRange)
+    const result: DashboardOverviewResponse = {
+      source: overview.source || 'database',
+      departments: overview.departments.map(toDepartment),
+      snapshot: overview.snapshot,
+      actionItems: overview.action_items,
+      recentActivities: overview.recent_activities,
+    }
+    overviewCache.set(cacheKey, { data: result, timestamp: Date.now() })
+    return result
   })()
 
   inFlightOverviewRequests.set(cacheKey, fetchPromise)
-  fetchPromise.finally(() => {
-    inFlightOverviewRequests.delete(cacheKey)
-  })
-
-  return fetchPromise
+  try {
+    return await fetchPromise
+  } finally {
+    if (inFlightOverviewRequests.get(cacheKey) === fetchPromise) inFlightOverviewRequests.delete(cacheKey)
+  }
 }

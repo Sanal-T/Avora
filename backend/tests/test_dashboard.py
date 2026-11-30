@@ -13,7 +13,9 @@ def test_dashboard_overview_returns_database_source(client):
     data = response.json()
     assert data["source"] == "database"
     assert "departments" in data
-    assert len(data["departments"]) == 6
+    assert {card["id"] for card in data["departments"]} == {
+        "enquiries", "designs", "quotations", "production", "feedback", "accounts", "labour"
+    }
     assert "snapshot" in data
     assert "action_items" in data
     assert "recent_activities" in data

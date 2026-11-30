@@ -30,7 +30,10 @@ class FeedbackUpdate(BaseModel):
 
 class FeedbackRead(FeedbackBase):
     id: uuid.UUID
+    customer_id: uuid.UUID | None = None
     status: str
+    is_read_only: bool = False
+    source_system: str | None = None
     internal_review: str | None = None
     resolution_notes: str | None = None
     received_at: datetime | None = None

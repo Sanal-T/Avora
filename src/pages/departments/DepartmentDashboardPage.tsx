@@ -35,6 +35,7 @@ interface DashboardRecord {
   id: string
   code: string
   title: string
+  clientName?: string
   subtitle?: string
   status: string
   date?: string
@@ -246,6 +247,7 @@ export function DepartmentDashboardPage({
             id: q.id,
             code: q.quotation_number,
             title: q.customer_company || q.customer_name || 'Client',
+            clientName: q.customer_name || q.customer_company || '—',
             subtitle: q.enquiry_number ? `Ref: ${q.enquiry_number}` : 'Estimate',
             status,
             budget: q.total_amount
@@ -418,9 +420,10 @@ export function DepartmentDashboardPage({
         const q = searchQuery.toLowerCase()
         const matchCode = rec.code.toLowerCase().includes(q)
         const matchTitle = rec.title.toLowerCase().includes(q)
+        const matchClientName = (rec.clientName || '').toLowerCase().includes(q)
         const matchSubtitle = (rec.subtitle || '').toLowerCase().includes(q)
         const matchStatus = (rec.status || '').toLowerCase().includes(q)
-        if (!matchCode && !matchTitle && !matchSubtitle && !matchStatus) {
+        if (!matchCode && !matchTitle && !matchClientName && !matchSubtitle && !matchStatus) {
           return false
         }
       }
@@ -956,6 +959,9 @@ export function DepartmentDashboardPage({
               <thead>
                 <tr className="border-b border-border text-muted-foreground">
                   <th className="py-2.5 pr-3 font-semibold whitespace-nowrap w-28">Identifier</th>
+                  {departmentId === 'quotations' && (
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-40">Client Name</th>
+                  )}
                   <th className={cn('py-2.5 px-3 font-semibold', departmentId === 'designs' && 'w-[26%]')}>Details / Entity</th>
                   <th className={cn('py-2.5 px-3 font-semibold', departmentId === 'designs' && 'w-[16%]')}>Requirement / Notes</th>
                   {departmentId === 'enquiries' && (
@@ -980,7 +986,7 @@ export function DepartmentDashboardPage({
                 {loadingRecords ? (
                   <tr>
                     <td
-                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'enquiries' || departmentId === 'quotations' ? 5 : 4}
+                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' ? 5 : 4}
                       className="py-8 text-center text-xs text-muted-foreground"
                     >
                       <div className="flex items-center justify-center gap-2">
@@ -992,7 +998,7 @@ export function DepartmentDashboardPage({
                 ) : loadError ? (
                   <tr>
                     <td
-                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'enquiries' || departmentId === 'quotations' ? 5 : 4}
+                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' ? 5 : 4}
                       className="py-8 text-center text-xs"
                     >
                       <div className="flex flex-col items-center gap-2 text-danger">
@@ -1011,7 +1017,7 @@ export function DepartmentDashboardPage({
                 ) : paginatedRecords.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'enquiries' || departmentId === 'quotations' ? 5 : 4}
+                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' ? 5 : 4}
                       className="py-8 text-center text-xs text-muted-foreground"
                     >
                       No records found
@@ -1031,6 +1037,11 @@ export function DepartmentDashboardPage({
                           {rec.code}
                         </button>
                       </td>
+                      {departmentId === 'quotations' && (
+                        <td className="py-2.5 px-3 text-foreground truncate" title={rec.clientName || '—'}>
+                          {rec.clientName || '—'}
+                        </td>
+                      )}
                       <td className="py-2.5 px-3">
                         <p className="font-semibold text-foreground">{rec.title}</p>
                         {rec.assignedTo && (

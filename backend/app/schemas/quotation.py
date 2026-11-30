@@ -106,8 +106,10 @@ class QuotationRead(BaseModel):
     enquiry_id: uuid.UUID | None = None
     design_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
-    customer_id: uuid.UUID
+    customer_id: uuid.UUID | None = None
     status: str
+    is_read_only: bool = False
+    source_system: str | None = None
     subtotal: Decimal
     discount_rate: Decimal
     discount_amount: Decimal

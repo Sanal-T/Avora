@@ -54,18 +54,30 @@ def list_feedback(
     if date_to:
         query = query.filter(Feedback.created_at <= datetime.combine(date_to, time.max, tzinfo=timezone.utc))
 
-    items = (
+    from app.sync.mirror_readers import list_sync_complaints_as_feedback_read
+
+    native_items = (
         query.options(
             joinedload(Feedback.customer),
             joinedload(Feedback.work_order),
         )
         .order_by(Feedback.created_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
         .all()
     )
-    total = len(items) if page == 1 and len(items) < page_size else query.count()
-    return total, [_to_feedback_read(item) for item in items]
+    combined = [_to_feedback_read(item) for item in native_items]
+    combined.extend(
+        list_sync_complaints_as_feedback_read(
+            db,
+            status_filter=status_filter,
+            category=category,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    )
+    combined.sort(key=lambda x: x.created_at, reverse=True)
+    total = len(combined)
+    start = (page - 1) * page_size
+    return total, combined[start : start + page_size]
 
 
 def get_feedback(db: Session, feedback_id: uuid.UUID) -> FeedbackRead:
@@ -164,9 +176,12 @@ def get_feedback_summary(db: Session, date_from: date | None = None, date_to: da
         func.count(case((Feedback.status == "Awaiting", 1))),
     ).first()
 
-    total = stats[0] if stats else 0
-    received = stats[1] if stats else 0
-    awaiting = stats[2] if stats else 0
+    from app.sync.mirror_readers import get_sync_complaint_counts
+
+    sync_fb = get_sync_complaint_counts(db, date_from=date_from, date_to=date_to)
+    total = (stats[0] if stats else 0) + sync_fb["total"]
+    received = (stats[1] if stats else 0) + sync_fb["received"]
+    awaiting = (stats[2] if stats else 0) + sync_fb["awaiting"]
     rate = round((received / total * 100), 1) if total > 0 else 0.0
 
     return FeedbackSummaryResponse(

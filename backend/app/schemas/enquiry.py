@@ -54,8 +54,11 @@ class EnquiryStatusUpdate(BaseModel):
 
 class EnquiryRead(EnquiryBase):
     id: uuid.UUID
+    customer_id: uuid.UUID | None = None
     enquiry_number: str
     status: str
+    is_read_only: bool = False
+    source_system: str | None = None
     rejection_reason: str | None = None
     pending_reason: str | None = None
     lost_reason: str | None = None

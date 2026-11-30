@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useCallback } from 'react'
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { AppShell } from './components/layout/AppShell'
 import { MainDashboard } from './pages/dashboard/MainDashboard'
@@ -9,10 +9,7 @@ import { DesignFormModal } from './pages/departments/designs/DesignFormModal'
 import { WorkOrderFormModal } from './pages/departments/production/WorkOrderFormModal'
 import { NotFoundPage } from './pages/system/NotFoundPage'
 import { ForbiddenPage } from './pages/system/ForbiddenPage'
-import {
-  departmentsByRange,
-  type RangeKey,
-} from './data/dashboard'
+import { type RangeKey } from './data/dashboard'
 import {
   getCachedOverview,
   getDashboardOverview,
@@ -32,7 +29,6 @@ const AccountsListPage = lazy(() => import('./pages/departments/accounts/Account
 const AccountsDetailPage = lazy(() => import('./pages/departments/accounts/AccountsDetailPage').then((m) => ({ default: m.AccountsDetailPage })))
 const CommunicationsListPage = lazy(() => import('./pages/departments/communications/CommunicationsListPage').then((m) => ({ default: m.CommunicationsListPage })))
 const ReportsPage = lazy(() => import('./pages/reports/ReportsPage').then((m) => ({ default: m.ReportsPage })))
-const SyncOperationsPage = lazy(() => import('./pages/sync/SyncOperationsPage').then((m) => ({ default: m.SyncOperationsPage })))
 const LoginPage = lazy(() => import('./pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })))
 
 function DepartmentRedirect() {
@@ -181,7 +177,7 @@ function AppShellInner({
           <Route path="/communications/list" element={<CommunicationsListPage />} />
 
           <Route path="/reports" element={<ReportsPage />} />
-          <Route path="/sync" element={<SyncOperationsPage />} />
+          <Route path="/sync" element={<Navigate to="/" replace />} />
 
           {/* System & Error Pages */}
           <Route path="/403" element={<ForbiddenPage />} />
@@ -193,10 +189,10 @@ function AppShellInner({
 }
 
 export default function App() {
-  const [rangeId, setRangeId] = useState<RangeKey>('30d')
+  const [rangeId, setRangeId] = useState<RangeKey>('all')
   const [overview, setOverview] = useState<DashboardOverviewResponse & { loading?: boolean; error?: boolean }>({
     source: 'database',
-    departments: departmentsByRange['30d'],
+    departments: [],
     loading: true,
     error: false,
   })
@@ -206,8 +202,10 @@ export default function App() {
   const [designModalOpen, setDesignModalOpen] = useState(false)
   const [workOrderModalOpen, setWorkOrderModalOpen] = useState(false)
 
+  const lastRequest = useRef(0)
   const refresh = useCallback((force = false) => {
     // If cached data is already available and not forcing a manual refresh, show it instantly
+    const request = ++lastRequest.current
     const cached = getCachedOverview(rangeId)
     if (cached && !force) {
       setOverview({ ...cached, loading: false, error: false })
@@ -217,6 +215,7 @@ export default function App() {
     setOverview((current) => ({ ...current, loading: true, error: false }))
     getDashboardOverview({ rangeId, forceRefresh: force })
       .then((data) => {
+        if (request !== lastRequest.current) return
         setOverview({
           ...data,
           loading: false,
@@ -224,6 +223,7 @@ export default function App() {
         })
       })
       .catch(() => {
+        if (request !== lastRequest.current) return
         setOverview((current) => ({
           ...current,
           loading: false,
@@ -234,6 +234,15 @@ export default function App() {
 
   useEffect(() => {
     refresh(false)
+    const refreshVisible = () => {
+      if (!document.hidden && window.location.pathname === '/') refresh(true)
+    }
+    const timer = window.setInterval(refreshVisible, 30000)
+    document.addEventListener('visibilitychange', refreshVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshVisible)
+    }
   }, [refresh])
 
   useEffect(() => {

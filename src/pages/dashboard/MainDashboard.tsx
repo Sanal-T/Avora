@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, memo } from 'react'
+import { useMemo, useState, memo } from 'react'
+import { OperationalRegisters } from './OperationalRegisters'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTheme } from '../../lib/hooks'
 import {
   AlertTriangle,
   ArrowUpRight,
   ChevronRight,
-  RefreshCw,
   Plus,
   ArrowRight,
   Inbox,
@@ -90,13 +90,6 @@ export const MainDashboard = memo(function MainDashboard({
 }) {
   const navigate = useNavigate()
   const [urgentModalOpen, setUrgentModalOpen] = useState(false)
-  const mountedRef = useRef(false)
-  useEffect(() => {
-    if (!mountedRef.current) {
-      mountedRef.current = true
-      onRefresh(false)
-    }
-  }, [onRefresh])
   const { theme } = useTheme()
   const cardBgDark = '#0f0f13'
   const cardBgDarkAlt = '#0d0d12'
@@ -155,6 +148,19 @@ export const MainDashboard = memo(function MainDashboard({
     tone: (act.category === 'Quotation' ? 'success' : act.category === 'Production' ? 'warning' : 'primary') as any,
   })), [overview.recentActivities])
 
+  if (overview.error || !overview.snapshot) {
+    return (
+      <PageContainer>
+        <PageHeader title="Company Operational Cockpit" />
+        {overview.error ? (
+          <Alert tone="warning" action={<Button size="sm" variant="outline" onClick={() => onRefresh(true)}>Retry</Button>}>
+            Unable to load the dashboard from the operational databases.
+          </Alert>
+        ) : <p role="status">Loading operational data…</p>}
+      </PageContainer>
+    )
+  }
+
   return (
     <PageContainer>
       {/* Cockpit Page Header */}
@@ -162,34 +168,9 @@ export const MainDashboard = memo(function MainDashboard({
         title="Company Operational Cockpit"
         description="Real-time multi-department monitoring across architectural sales, engineering, and execution."
         actions={
-          <div className="flex items-center gap-2">
-            <DataSourceBadge source={overview.source} />
-            <Link
-              to="/sync"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
-            >
-              <span>Sync Health & Mirrors</span>
-              <ArrowUpRight className="size-3.5" />
-            </Link>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={overview.loading}
-              onClick={() => onRefresh(true)}
-            >
-              <RefreshCw className={`size-3.5 ${overview.loading ? 'animate-spin' : ''}`} />
-              <span>{overview.loading ? 'Syncing…' : 'Sync Live Data'}</span>
-            </Button>
-          </div>
+          <DataSourceBadge source={overview.source} />
         }
       />
-
-      {/* Fallback Banner if API error */}
-      {overview.error && (
-        <Alert tone="warning" action={<Button size="sm" variant="outline" onClick={() => onRefresh(true)}>Retry</Button>}>
-          Live ERP API is currently unreachable. Displaying cached operational snapshot.
-        </Alert>
-      )}
 
       {/* Top Executive KPI Ribbon */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -269,7 +250,7 @@ export const MainDashboard = memo(function MainDashboard({
             </h2>
             <p className="text-xs text-muted-foreground">Live volume and operational throughput</p>
           </div>
-          <span className="text-xs text-muted-foreground">Updated in real-time</span>
+          <span className="text-xs text-muted-foreground">Refreshes every 30 seconds</span>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -353,6 +334,8 @@ export const MainDashboard = memo(function MainDashboard({
           })}
         </div>
       </section>
+
+      <OperationalRegisters key={rangeId} rangeId={rangeId} snapshot={overview.snapshot} />
 
       {/* Operational Feeds: Pending Urgencies & Recent Activity Stream */}
       <div className="grid gap-6 lg:grid-cols-2">

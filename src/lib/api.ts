@@ -108,9 +108,8 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
 
   if (method === 'GET' && !options.body) {
     inFlightGetRequests.set(endpoint, promise)
-    promise.finally(() => {
-      inFlightGetRequests.delete(endpoint)
-    })
+    const clearRequest = () => inFlightGetRequests.delete(endpoint)
+    promise.then(clearRequest, clearRequest)
   }
 
   return promise

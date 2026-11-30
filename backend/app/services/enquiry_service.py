@@ -7,7 +7,9 @@ from fastapi import HTTPException, status
 from app.models.auth import Employee, User
 from app.models.customer import Customer
 from app.models.enquiry import Enquiry, EnquiryStatusHistory
+from app.models.sync_mirrors import SyncEnquiry
 from app.services import audit_service
+from app.sync.mirror_readers import get_sync_enquiry_counts, list_sync_enquiries_as_read
 from app.schemas.enquiry import EnquiryCreate, EnquiryRead, EnquiryStatusHistoryRead, EnquiryStatusUpdate, EnquirySummaryResponse, EnquiryUpdate
 
 
@@ -104,19 +106,31 @@ def list_enquiries(
             )
         )
 
-    items = (
+    native_items = (
         query.options(
             joinedload(Enquiry.customer),
             joinedload(Enquiry.assigned_employee),
             selectinload(Enquiry.status_history).joinedload(EnquiryStatusHistory.changed_by),
         )
         .order_by(Enquiry.created_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
         .all()
     )
-    total = len(items) if page == 1 and len(items) < page_size else query.count()
-    return total, [_to_enquiry_read(item, include_history=not compact) for item in items]
+    combined: list[EnquiryRead] = [
+        _to_enquiry_read(item, include_history=not compact) for item in native_items
+    ]
+    combined.extend(
+        list_sync_enquiries_as_read(
+            db,
+            status_filter=status_filter,
+            search=search,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    )
+    combined.sort(key=lambda x: x.created_at, reverse=True)
+    total = len(combined)
+    start = (page - 1) * page_size
+    return total, combined[start : start + page_size]
 
 
 def get_enquiry(db: Session, enquiry_id: uuid.UUID) -> Enquiry:
@@ -131,6 +145,11 @@ def get_enquiry(db: Session, enquiry_id: uuid.UUID) -> Enquiry:
         .first()
     )
     if not enquiry:
+        if db.query(SyncEnquiry.id).filter(SyncEnquiry.id == enquiry_id).first():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This enquiry is a read-only mirror from Designer Task Scheduler.",
+            )
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Enquiry not found.")
     return enquiry
 
@@ -263,11 +282,12 @@ def get_enquiry_summary(db: Session, date_from: date | None = None, date_to: dat
         func.count(case((Enquiry.status.in_(["Rejected", "Cancelled"]), 1))),
     ).first()
 
-    total = stats[0] if stats else 0
-    qualified = stats[1] if stats else 0
-    pending = stats[2] if stats else 0
-    converted = stats[3] if stats else 0
-    rejected = stats[4] if stats else 0
+    sync_counts = get_sync_enquiry_counts(db, date_from=date_from, date_to=date_to)
+    total = (stats[0] if stats else 0) + sync_counts["total"]
+    qualified = (stats[1] if stats else 0) + sync_counts["qualified"]
+    pending = (stats[2] if stats else 0) + sync_counts["pending"]
+    converted = (stats[3] if stats else 0) + sync_counts["converted"]
+    rejected = (stats[4] if stats else 0) + sync_counts["rejected"]
     rate = round((converted / total * 100), 1) if total > 0 else 0.0
 
     return EnquirySummaryResponse(

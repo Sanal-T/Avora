@@ -607,9 +607,12 @@ def get_production_summary(db: Session, date_from: date | None = None, date_to: 
         func.count(case((on_time_cond, 1))),
     ).first()
 
-    total = stats[0] if stats else 0
-    active = stats[1] if stats else 0
-    completed = stats[2] if stats else 0
+    from app.sync.mirror_readers import get_sync_production_counts
+
+    sync_prod = get_sync_production_counts(db, date_from=date_from, date_to=date_to)
+    total = (stats[0] if stats else 0) + sync_prod["total"]
+    active = (stats[1] if stats else 0) + sync_prod["active"]
+    completed = (stats[2] if stats else 0) + sync_prod["completed"]
     total_delayed = stats[3] if stats else 0
     completed_on_time = stats[4] if stats else 0
     rate = round(((completed_on_time) / completed * 100), 1) if completed > 0 else 100.0

@@ -729,6 +729,29 @@ def test_fastapi_readonly_enforcement_and_status_endpoints(sync_env):
         assert r_comp.status_code == 200
         assert r_comp.json()["items"][0]["rectified_by"] == "Rahul K"
 
+        # Verify unified Main Dashboard & Department endpoints surface mirrored data directly
+        r_dash = client.get("/api/dashboard/overview", headers=headers)
+        assert r_dash.status_code == 200
+        dash = r_dash.json()
+        assert dash["snapshot"]["active_pipeline_value"] != "₹0"
+        depts = {d["id"]: d for d in dash["departments"]}
+        assert int(depts["enquiries"]["primary_value"]) >= 1
+        assert int(depts["designs"]["primary_value"]) >= 1
+        assert int(depts["production"]["primary_value"]) >= 1
+        assert int(depts["feedback"]["primary_value"]) >= 1
+        assert depts["quotations"]["primary_value"] != "₹0"
+
+        r_dept_enq = client.get("/api/enquiries", headers=headers)
+        assert r_dept_enq.status_code == 200
+        assert r_dept_enq.json()["total"] >= 1
+        assert r_dept_enq.json()["items"][0]["is_read_only"] is True
+
+        r_dept_q = client.get("/api/quotations", headers=headers)
+        assert r_dept_q.status_code == 200
+        q_417_dept = next(i for i in r_dept_q.json()["items"] if i["quotation_number"] == "417-V5")
+        assert float(q_417_dept["total_amount"]) == 81394.0
+        assert q_417_dept["is_read_only"] is True
+
         # Verify no mutation methods exist on mirrored business data
         for method in ("POST", "PUT", "PATCH", "DELETE"):
             for path in ("/api/sync/quotations", "/api/sync/enquiries", "/api/sync/designs", "/api/sync/complaints"):
