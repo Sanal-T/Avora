@@ -665,10 +665,29 @@ export function WorkOrderDetailPage() {
               <Truck className="size-4 text-primary" />
               <h3 className="text-sm font-semibold text-foreground">Site Delivery & Installation Schedule</h3>
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Dispatch slot confirmed with customer facility management team.
-              Field assembly lead assigned: <span className="font-semibold text-foreground">{workOrder.leadWorker}</span>.
-            </p>
+            {rawWorkOrder?.installations?.length ? (
+              <ul className="divide-y divide-border text-xs">
+                {rawWorkOrder.installations.map((installation) => (
+                  <li key={installation.id} className="space-y-1 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold">{installation.site_address}</span>
+                      <span>{installation.status}</span>
+                    </div>
+                    <p className="text-muted-foreground">
+                      Scheduled {installation.scheduled_date}
+                      {installation.completed_date && ` · Completed ${installation.completed_date}`}
+                    </p>
+                    {installation.assigned_team && <p>Team: {installation.assigned_team}</p>}
+                    {installation.lead_installer_name && <p>Lead: {installation.lead_installer_name}</p>}
+                    {installation.completion_notes && <p>{installation.completion_notes}</p>}
+                    {installation.remarks && <p>{installation.remarks}</p>}
+                    {installation.signoff_by && <p>Signed off by {installation.signoff_by}</p>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted-foreground">No installation records.</p>
+            )}
             <div className="grid grid-cols-2 gap-4 text-xs pt-2">
               <div className="rounded bg-muted p-2.5">
                 <span className="text-muted-foreground">Shop Start Date:</span>

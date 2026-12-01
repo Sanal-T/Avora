@@ -301,16 +301,38 @@ export function QuotationDetailPage() {
               {rawQuotation?.revisions && rawQuotation.revisions.length > 0 ? (
                 <div className="space-y-3">
                   {rawQuotation.revisions.map((rev) => (
-                    <div key={rev.id} className="flex items-center justify-between p-3 rounded-lg border border-border bg-muted/20 text-xs">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <Layers className="size-3.5 text-primary" />
-                          <span className="font-mono font-bold text-foreground">Rev v{rev.revision_number}</span>
-                          <span className="text-muted-foreground">({new Date(rev.created_at).toLocaleDateString()})</span>
+                    <div key={rev.id} className="rounded-lg border border-border bg-muted/20 p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <Layers className="size-3.5 text-primary" />
+                            <span className="font-mono font-bold text-foreground">Rev v{rev.revision_number}</span>
+                            <span className="text-muted-foreground">({new Date(rev.created_at).toLocaleDateString()})</span>
+                          </div>
+                          <p className="mt-1 text-muted-foreground">{rev.change_summary || 'Standard revision'}</p>
                         </div>
-                        <p className="text-muted-foreground mt-1">{rev.change_summary || 'Standard revision'}</p>
+                        <span className="font-mono font-bold text-foreground">
+                          {rev.snapshot?.currency || rawQuotation.currency} {Number(rev.total_amount).toLocaleString('en-IN')}
+                        </span>
                       </div>
-                      <span className="font-mono font-bold text-foreground">₹{Number(rev.total_amount).toLocaleString('en-IN')}</span>
+                      {rev.snapshot && (
+                        <details className="mt-2">
+                          <summary className="cursor-pointer font-medium text-primary">Archived pricing and items</summary>
+                          <p className="mt-2 text-muted-foreground">
+                            Subtotal {rev.snapshot.subtotal} · Discount {rev.snapshot.discount_amount} · Tax {rev.snapshot.tax_amount}
+                          </p>
+                          {rev.snapshot.items.length ? (
+                            <ul className="mt-2 divide-y divide-border">
+                              {rev.snapshot.items.map((item) => (
+                                <li key={item.id} className="flex flex-wrap justify-between gap-2 py-1">
+                                  <span>{item.description}</span>
+                                  <span>{item.quantity} {item.unit} × {item.unit_price} = {item.total_price}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : <p className="mt-2 text-muted-foreground">No line items in this revision.</p>}
+                        </details>
+                      )}
                     </div>
                   ))}
                 </div>

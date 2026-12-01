@@ -26,7 +26,6 @@ import {
   quotationApi,
   productionApi,
   feedbackApi,
-  labourApi,
   filesApi,
 } from '../../lib/api'
 import { getCachedData, invalidateCache, setCachedData } from '../../lib/cache'
@@ -91,10 +90,7 @@ export function DepartmentDashboardPage({
 
   const { dateFrom, dateTo } = rangeDates(rangeId)
   const summaryCacheKey = `dept-summary:${departmentId}:${rangeId}:${dateFrom || ''}:${dateTo || ''}`
-  const recordsCacheKey =
-    departmentId === 'labour'
-      ? 'dept-records:labour'
-      : `dept-records:${departmentId}:${dateFrom || ''}:${dateTo || ''}`
+  const recordsCacheKey = `dept-records:${departmentId}:${dateFrom || ''}:${dateTo || ''}`
 
   const initialSummary = getCachedData<any>(summaryCacheKey)
   const initialRecords = getCachedData<CachedDepartmentRecords>(recordsCacheKey)
@@ -162,7 +158,6 @@ export function DepartmentDashboardPage({
 
     if (isManualRefresh) {
       invalidateCache(`dept-records:${departmentId}:`)
-      if (departmentId === 'labour') invalidateCache('dept-records:labour')
     }
 
     const cached = !isManualRefresh ? getCachedData<CachedDepartmentRecords>(recordsCacheKey) : null
@@ -215,7 +210,7 @@ export function DepartmentDashboardPage({
             id: d.id,
             code: d.design_number,
             title: d.title,
-            subtitle: d.enquiry_number ? `Ref: ${d.enquiry_number}` : 'Internal Project',
+            subtitle: d.description?.trim() || d.remarks?.trim() || (d.enquiry_number ? `Ref: ${d.enquiry_number}` : '—'),
             status,
             date: d.expected_completion_date || (d.created_at || '').slice(0, 10),
             assignedTo: d.assigned_designer_name || 'Design Team',
@@ -248,7 +243,7 @@ export function DepartmentDashboardPage({
             code: q.quotation_number,
             title: q.customer_company || q.customer_name || 'Client',
             clientName: q.customer_name || q.customer_company || '—',
-            subtitle: q.enquiry_number ? `Ref: ${q.enquiry_number}` : 'Estimate',
+            subtitle: q.remarks?.trim() || (q.enquiry_number ? `Ref: ${q.enquiry_number}` : 'Estimate'),
             status,
             budget: q.total_amount
               ? `₹${Number(q.total_amount).toLocaleString('en-IN')}`
@@ -303,19 +298,6 @@ export function DepartmentDashboardPage({
           link: `/feedback/${f.id}`,
         }))
         return { records: mapped, rawFeedback: items, feedbackFiles: filesMap }
-      } else if (departmentId === 'labour') {
-        const res = await labourApi.listWorkers({ page_size: 2000 })
-        const mapped = (res.items || []).map((w) => ({
-          id: w.id,
-          code: w.worker_code,
-          title: `${w.first_name} ${w.last_name}`.trim(),
-          subtitle: w.skill_category,
-          status: (w.status || '').toLowerCase() === 'assigned' ? 'assigned' : 'available',
-          date: `Rate: ₹${Number(w.daily_rate || 0).toLocaleString('en-IN')}/day`,
-          assignedTo: w.phone || 'Labour Roster',
-          link: `/labour`,
-        }))
-        return { records: mapped }
       }
       return { records: [] }
     }

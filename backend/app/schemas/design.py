@@ -62,6 +62,15 @@ class DesignStatusUpdate(BaseModel):
     notes: str | None = None
 
 
+class DesignStatusHistoryRead(BaseModel):
+    id: uuid.UUID
+    from_status: str | None = None
+    to_status: str
+    notes: str | None = None
+    changed_by_name: str | None = None
+    created_at: datetime
+
+
 class DesignRead(DesignBase):
     id: uuid.UUID
     design_number: str
@@ -75,6 +84,7 @@ class DesignRead(DesignBase):
     enquiry_number: str | None = None
     assigned_designer_name: str | None = None
     versions: list[DesignVersionRead] = []
+    status_history: list[DesignStatusHistoryRead] = []
 
     model_config = ConfigDict(from_attributes=True)
 

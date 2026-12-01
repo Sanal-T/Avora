@@ -13,7 +13,6 @@ import {
   FileText,
   Factory,
   MessageSquare,
-  Users,
   CheckCircle2,
   TrendingUp,
   Clock,
@@ -37,7 +36,6 @@ const icons: Record<string, LucideIcon> = {
   quotations: FileText,
   production: Factory,
   feedback: MessageSquare,
-  labour: Users,
 }
 
 const DEPARTMENT_GLOW: Record<DepartmentId, { glowColor: string; colors: string[] }> = {
@@ -68,10 +66,6 @@ const DEPARTMENT_GLOW: Record<DepartmentId, { glowColor: string; colors: string[
   feedback: {
     glowColor: '352 95 71',
     colors: ['#fb7185', '#f43f5e', '#fda4af'],
-  },
-  labour: {
-    glowColor: '158 64 52',
-    colors: ['#34d399', '#10b981', '#6ee7b7'],
   },
   communications: {
     glowColor: '263 85 68',
@@ -254,7 +248,9 @@ export const MainDashboard = memo(function MainDashboard({
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {overview.departments.map((dept) => {
+          {overview.departments
+            .filter((dept) => dept.id !== 'labour')
+            .map((dept) => {
             const deptId = dept.id as DepartmentId
             const Icon = icons[dept.id] || Inbox
             const meta = DEPARTMENT_META[deptId] || DEPARTMENT_META.enquiries

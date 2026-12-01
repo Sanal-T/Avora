@@ -22,7 +22,6 @@ const QuotationsListPage = lazy(() => import('./pages/departments/quotations/Quo
 const ProductionListPage = lazy(() => import('./pages/departments/production/ProductionListPage').then((m) => ({ default: m.ProductionListPage })))
 const FeedbackListPage = lazy(() => import('./pages/departments/feedback/FeedbackListPage').then((m) => ({ default: m.FeedbackListPage })))
 const FeedbackDetailPage = lazy(() => import('./pages/departments/feedback/FeedbackDetailPage').then((m) => ({ default: m.FeedbackDetailPage })))
-const LabourListPage = lazy(() => import('./pages/departments/labour/LabourListPage').then((m) => ({ default: m.LabourListPage })))
 const ProjectsListPage = lazy(() => import('./pages/departments/projects/ProjectsListPage').then((m) => ({ default: m.ProjectsListPage })))
 const ProjectDetailPage = lazy(() => import('./pages/departments/projects/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage })))
 const AccountsListPage = lazy(() => import('./pages/departments/accounts/AccountsListPage').then((m) => ({ default: m.AccountsListPage })))
@@ -150,19 +149,6 @@ function AppShellInner({
           />
           <Route path="/feedback/list" element={<FeedbackListPage />} />
           <Route path="/feedback/:id" element={<FeedbackDetailPage />} />
-
-          <Route
-            path="/labour"
-            element={
-              <DepartmentDashboardPage
-                key="labour"
-                departmentId="labour"
-                rangeId={rangeId}
-                onOpenCreate={() => navigate('/labour/list')}
-              />
-            }
-          />
-          <Route path="/labour/list" element={<LabourListPage />} />
 
           {/* Projects, Accounts, Communications & Reports */}
           <Route path="/projects" element={<ProjectsListPage />} />

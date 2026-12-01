@@ -463,6 +463,20 @@ export interface ProductionTask {
   completion_notes?: string | null
 }
 
+export interface Installation {
+  id: string
+  site_address: string
+  scheduled_date: string
+  completed_date?: string | null
+  status: string
+  assigned_team?: string | null
+  lead_installer_name?: string | null
+  completion_notes?: string | null
+  remarks?: string | null
+  signoff_by?: string | null
+  signoff_at?: string | null
+}
+
 export interface WorkOrder {
   id: string
   work_order_number: string
@@ -479,6 +493,7 @@ export interface WorkOrder {
   customer_name?: string | null
   customer_company?: string | null
   tasks?: ProductionTask[]
+  installations?: Installation[]
   created_at: string
   updated_at: string
 }
@@ -690,6 +705,15 @@ export interface DesignVersion {
   created_at: string
 }
 
+export interface DesignStatusHistory {
+  id: string
+  from_status: string | null
+  to_status: string
+  notes: string | null
+  changed_by_name: string | null
+  created_at: string
+}
+
 export interface Design {
   id: string
   design_number: string
@@ -703,6 +727,7 @@ export interface Design {
   site_location?: string | null
   priority: string
   status: string
+  is_read_only?: boolean
   approval_status?: string
   design_value?: number | null
   remarks?: string | null
@@ -713,6 +738,7 @@ export interface Design {
   created_at: string
   updated_at: string
   versions?: DesignVersion[]
+  status_history?: DesignStatusHistory[]
 }
 
 export interface DesignListResponse {
@@ -755,6 +781,13 @@ export const designApi = {
   async getDesign(id: string): Promise<Design> {
     return apiFetch<Design>(`/api/designs/${id}`)
   },
+
+  async updateStatus(id: string, status: string): Promise<Design> {
+    return apiFetch<Design>(`/api/designs/${id}/status`, {
+      method: 'POST',
+      body: JSON.stringify({ status }),
+    })
+  },
 }
 
 // ----------------------------------------------------
@@ -776,6 +809,13 @@ export interface QuotationRevisionRead {
   revision_number: number
   total_amount: number | string
   change_summary?: string | null
+  snapshot?: {
+    currency: string
+    subtotal: number | string
+    discount_amount: number | string
+    tax_amount: number | string
+    items: QuotationItemRead[]
+  } | null
   created_at: string
 }
 
@@ -855,6 +895,7 @@ export interface Quotation {
   valid_until: string | null
   approved_at?: string | null
   rejection_reason?: string | null
+  remarks?: string | null
   currency: string
   created_at: string
   updated_at: string

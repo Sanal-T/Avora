@@ -20,7 +20,6 @@ const baseDepartments: Department[] = [
   { id: 'quotations', name: 'Quotations', icon: '▤', accent: 'orange', primary: '₹0', primaryLabel: 'Quotation value', metrics: [], description: 'Manage follow-ups, approvals, and production handover.', trend: '' },
   { id: 'production', name: 'Production', icon: '▧', accent: 'teal', primary: '0', primaryLabel: 'Work orders', metrics: [], description: 'Monitor schedules, production progress, and installation.', trend: '' },
   { id: 'feedback', name: 'Feedback', icon: '♡', accent: 'rose', primary: '0', primaryLabel: 'Feedback records', metrics: [], description: 'Review customer sentiment and close feedback requests.', trend: '' },
-  { id: 'labour', name: 'Labour', icon: '◒', accent: 'gold', primary: '0', primaryLabel: 'Total workers', metrics: [], description: 'Coordinate workers, requests, and field allocation.', trend: '' },
 ]
 
 export const departmentsByRange: Record<RangeKey, Department[]> = {

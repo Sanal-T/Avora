@@ -110,7 +110,7 @@ export type UiNotification = {
   id: string
   title: string
   description: string
-  category: 'enquiries' | 'designs' | 'quotations' | 'production' | 'feedback' | 'labour'
+  category: 'enquiries' | 'designs' | 'quotations' | 'production' | 'feedback'
   timeAgo: string
   read: boolean
   link: string

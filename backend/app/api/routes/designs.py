@@ -63,7 +63,7 @@ def get_design(
     current_user: Annotated[User, Depends(get_current_active_user)],
 ) -> DesignRead:
     design = design_service.get_design(db, design_id)
-    return design_service._to_design_read(design)
+    return design_service._to_design_read(design, include_history=True)
 
 
 @router.post("/{design_id}/status", response_model=DesignRead)

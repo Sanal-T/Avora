@@ -14,7 +14,7 @@ def test_dashboard_overview_returns_database_source(client):
     assert data["source"] == "database"
     assert "departments" in data
     assert {card["id"] for card in data["departments"]} == {
-        "enquiries", "designs", "quotations", "production", "feedback", "accounts", "labour"
+        "enquiries", "designs", "quotations", "production", "feedback", "accounts"
     }
     assert "snapshot" in data
     assert "action_items" in data
@@ -32,7 +32,7 @@ def test_dashboard_date_filter_validation(client):
 
 def test_department_summary_endpoints(client):
     token = get_auth_token(client)
-    for dept_id in ["enquiries", "designs", "quotations", "production", "feedback", "labour"]:
+    for dept_id in ["enquiries", "designs", "quotations", "production", "feedback"]:
         response = client.get(
             f"/api/dashboard/{dept_id}/summary",
             headers={"Authorization": f"Bearer {token}"}

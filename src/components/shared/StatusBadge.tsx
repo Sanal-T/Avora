@@ -9,7 +9,6 @@ import {
   ThumbsDown,
   ThumbsUp,
   UserCheck,
-  UserMinus,
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
@@ -47,14 +46,6 @@ export const STATUS_MAP: Record<DepartmentId, Record<string, StatusEntry>> = {
   feedback: {
     received: { label: 'Received', tone: 'success', icon: MailCheck },
     awaiting: { label: 'Awaiting', tone: 'warning', icon: Hourglass },
-  },
-  labour: {
-    pending: { label: 'Pending', tone: 'warning', icon: Clock },
-    approved: { label: 'Approved', tone: 'success', icon: ThumbsUp },
-    rejected: { label: 'Rejected', tone: 'danger', icon: ThumbsDown },
-    available: { label: 'Available', tone: 'success', icon: UserCheck },
-    assigned: { label: 'Assigned', tone: 'info', icon: Wrench },
-    unavailable: { label: 'Unavailable', tone: 'neutral', icon: UserMinus },
   },
   projects: {
     approved: { label: 'Approved', tone: 'info', icon: ThumbsUp },

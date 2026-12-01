@@ -7,7 +7,7 @@ from fastapi import HTTPException, status
 from app.models.auth import Employee
 from app.models.design import Design, DesignStatusHistory, DesignVersion
 from app.models.enquiry import Enquiry
-from app.schemas.design import DesignCreate, DesignRead, DesignStatusUpdate, DesignSummaryResponse, DesignUpdate, DesignVersionCreate, DesignVersionRead
+from app.schemas.design import DesignCreate, DesignRead, DesignStatusHistoryRead, DesignStatusUpdate, DesignSummaryResponse, DesignUpdate, DesignVersionCreate, DesignVersionRead
 from app.services import audit_service
 from app.sync.mirror_readers import get_sync_design_counts, list_sync_designs_as_read
 
@@ -28,7 +28,7 @@ VALID_DESIGN_STATUSES = [
 ]
 
 
-def _to_design_read(design: Design, include_versions: bool = True) -> DesignRead:
+def _to_design_read(design: Design, include_versions: bool = True, include_history: bool = False) -> DesignRead:
     version_reads = (
         [
             DesignVersionRead(
@@ -69,6 +69,17 @@ def _to_design_read(design: Design, include_versions: bool = True) -> DesignRead
         enquiry_number=design.enquiry.enquiry_number if design.enquiry else None,
         assigned_designer_name=f"{design.assigned_designer.first_name} {design.assigned_designer.last_name}" if design.assigned_designer else None,
         versions=version_reads,
+        status_history=[
+            DesignStatusHistoryRead(
+                id=entry.id,
+                from_status=entry.from_status,
+                to_status=entry.to_status,
+                notes=entry.notes,
+                changed_by_name=entry.changed_by.full_name if entry.changed_by else None,
+                created_at=entry.created_at,
+            )
+            for entry in design.status_history
+        ] if include_history else [],
     )
 
 
@@ -133,6 +144,7 @@ def get_design(db: Session, design_id: uuid.UUID) -> Design:
             joinedload(Design.enquiry),
             joinedload(Design.assigned_designer),
             selectinload(Design.versions).joinedload(DesignVersion.submitted_by),
+            selectinload(Design.status_history).joinedload(DesignStatusHistory.changed_by),
         )
         .filter(Design.id == design_id, Design.is_deleted == False)
         .first()
@@ -199,7 +211,7 @@ def update_design_status(db: Session, design_id: uuid.UUID, data: DesignStatusUp
     design = get_design(db, design_id)
     old_status = design.status
     if old_status == data.status:
-        return _to_design_read(design)
+        return _to_design_read(design, include_history=True)
 
     design.status = data.status
     if data.status == "Completed":
@@ -230,7 +242,7 @@ def update_design_status(db: Session, design_id: uuid.UUID, data: DesignStatusUp
         )
         db.commit()
         db.refresh(design)
-        return _to_design_read(design)
+        return _to_design_read(design, include_history=True)
     except Exception:
         db.rollback()
         raise

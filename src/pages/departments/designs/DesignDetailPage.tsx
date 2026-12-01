@@ -5,9 +5,6 @@ import {
   PenTool,
   CheckCircle2,
   FileText,
-  FileCode,
-  Download,
-  Upload,
   User,
   Calendar,
   Layers,
@@ -19,63 +16,51 @@ import { Tabs, type TabItem } from '../../../components/ui/Tabs'
 import { StatusBadge } from '../../../components/shared/StatusBadge'
 import { WorkflowStepper } from '../../../components/shared/WorkflowStepper'
 import { ActivityTimeline } from '../../../components/shared/ActivityTimeline'
-import type { MockDesign } from '../../../data/mockData'
 import { designApi, type Design } from '../../../lib/api'
 import { toast } from '../../../lib/toast'
 
-function toUiDesign(d: Design): MockDesign {
-  const st = (d.status || '').toLowerCase()
-  let status: MockDesign['status'] = 'in_progress'
-  if (st.includes('complet')) status = 'completed'
-  else if (st.includes('pend')) status = 'pending'
-
-  const completionRate = status === 'completed' ? 100 : status === 'in_progress' ? 65 : 20
-  const versionNum = d.versions && d.versions.length > 0 ? d.versions.length : 1
-
-  return {
-    id: d.id,
-    code: d.design_number,
-    enquiryCode: d.enquiry_number || 'Direct',
-    title: d.title,
-    client: 'Active Account',
-    designer: d.assigned_designer_name || 'Design Studio',
-    version: `v${versionNum}.0`,
-    status,
-    dueDate: d.expected_completion_date || 'TBD',
-    completionRate,
-    filesCount: d.versions?.length || 1,
+function designFileLink(value: string): string | undefined {
+  try {
+    const url = new URL(value, window.location.origin)
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined
+  } catch {
+    return undefined
   }
 }
 
 const steps = [
-  { id: 'pending', label: 'Brief Assigned' },
-  { id: 'in_progress', label: 'CAD Drafting' },
-  { id: 'completed', label: 'Client Approved' },
+  { id: 'Assigned', label: 'Brief Assigned' },
+  { id: 'In Progress', label: 'CAD Drafting' },
+  { id: 'Completed', label: 'Completed' },
 ]
 
 export function DesignDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
 
-  const [design, setDesign] = useState<MockDesign | undefined>(undefined)
+  const [design, setDesign] = useState<Design>()
   const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
   const [activeTab, setActiveTab] = useState('overview')
 
   useEffect(() => {
     if (!id) return
+    let active = true
+    setDesign(undefined)
     setLoading(true)
-    designApi
-      .getDesign(id)
-      .then((res) => {
-        setDesign(toUiDesign(res))
-      })
-      .catch(() => {
-        designApi.listDesigns({ search: id }).then((res) => {
-          const found = res.items.find((item) => item.id === id || item.design_number === id)
-          if (found) setDesign(toUiDesign(found))
-        }).catch(() => {})
-      })
-      .finally(() => setLoading(false))
+    async function loadDesign(reference: string) {
+      try {
+        const record = await designApi.getDesign(reference).catch(async () => {
+          const res = await designApi.listDesigns({ search: reference })
+          return res.items.find((item) => item.id === reference || item.design_number === reference)
+        })
+        if (active) setDesign(record)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void loadDesign(id).catch(() => {})
+    return () => { active = false }
   }, [id])
 
   if (loading) {
@@ -101,20 +86,28 @@ export function DesignDetailPage() {
     )
   }
 
+  const versions = design.versions || []
+  const history = design.status_history || []
+  const currentVersion = versions[0]?.version_number
   const tabs: TabItem[] = [
     { id: 'overview', label: 'CAD Specifications' },
-    { id: 'versions', label: 'Revisions & Versions', count: 3 },
-    { id: 'files', label: 'Drawings & DWG Files', count: design.filesCount },
+    { id: 'versions', label: 'Revisions & Versions', count: versions.length },
+    { id: 'files', label: 'Drawings & DWG Files', count: versions.length },
     { id: 'history', label: 'Audit Timeline' },
   ]
 
-  const handleStatusChange = (status: 'pending' | 'in_progress' | 'completed') => {
-    setDesign({
-      ...design,
-      status,
-      completionRate: status === 'completed' ? 100 : status === 'in_progress' ? 70 : 20,
-    })
-    toast.success('Design Status Updated', `Moved to ${status.toUpperCase()}`)
+  const handleStatusChange = async (status: string) => {
+    if (design.is_read_only || saving || status === design.status) return
+    setSaving(true)
+    try {
+      const updated = await designApi.updateStatus(design.id, status)
+      setDesign((record) => record?.id === updated.id ? updated : record)
+      toast.success('Design status updated', status)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not update design status')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -128,11 +121,12 @@ export function DesignDetailPage() {
           <span>Back to Designs Registry</span>
         </Link>
         <div className="flex items-center gap-2">
-          {design.status !== 'completed' && (
+          {!design.is_read_only && !['Completed', 'Approved'].includes(design.status) && (
             <Button
               variant="primary"
               size="sm"
-              onClick={() => handleStatusChange('completed')}
+              disabled={saving}
+              onClick={() => handleStatusChange('Completed')}
             >
               <CheckCircle2 className="size-3.5 mr-1" />
               Mark Completed
@@ -144,24 +138,23 @@ export function DesignDetailPage() {
       <div className="flex flex-col gap-3 border-b border-border pb-5 md:flex-row md:items-center md:justify-between">
         <div>
           <div className="flex items-center gap-3">
-            <span className="font-mono text-xl font-bold text-foreground">{design.code}</span>
-            <span className="font-mono text-xs font-semibold rounded bg-muted px-2 py-0.5">{design.version}</span>
+            <span className="font-mono text-xl font-bold text-foreground">{design.design_number}</span>
+            {currentVersion != null && (
+              <span className="font-mono text-xs font-semibold rounded bg-muted px-2 py-0.5">v{currentVersion}</span>
+            )}
             <StatusBadge department="designs" status={design.status} showIcon />
           </div>
           <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-foreground">
             {design.title}
           </h1>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Client: <span className="font-semibold text-foreground">{design.client}</span> · Enq: {design.enquiryCode}
-          </p>
         </div>
       </div>
 
       <Card className="p-4">
         <WorkflowStepper
           steps={steps}
-          currentStep={design.status}
-          onStepClick={(s) => handleStatusChange(s as any)}
+          currentStep={design.status === 'Approved' ? 'Completed' : design.status}
+          onStepClick={design.is_read_only || saving ? undefined : handleStatusChange}
         />
       </Card>
 
@@ -174,25 +167,19 @@ export function DesignDetailPage() {
               <Card className="p-5">
                 <h3 className="text-sm font-semibold text-foreground mb-3">Drafting Scope & Layout Details</h3>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Design specifications developed to comply with acoustic absorption standards and joinery CNC tolerances.
-                  Includes isometric 3D mockups, detailed cut lists, edge band specifications, and exploded hardware assemblies.
+                  {design.description || 'No design description recorded.'}
                 </p>
+                {design.remarks && <p className="mt-2 text-xs text-muted-foreground">{design.remarks}</p>}
               </Card>
 
               <Card className="p-5">
-                <h3 className="text-sm font-semibold text-foreground mb-3">Technical Progress</h3>
-                <div className="space-y-2">
-                  <div className="flex justify-between text-xs font-medium">
-                    <span className="text-muted-foreground">Completion</span>
-                    <span className="font-bold text-foreground tabular-nums">{design.completionRate}%</span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                    <div
-                      className="h-full bg-dept-designs transition-all"
-                      style={{ width: `${design.completionRate}%` }}
-                    />
-                  </div>
-                </div>
+                <h3 className="text-sm font-semibold text-foreground mb-3">Design Progress</h3>
+                <dl className="grid grid-cols-2 gap-3 text-xs">
+                  <div><dt className="text-muted-foreground">Approval</dt><dd>{design.approval_status || '—'}</dd></div>
+                  <div><dt className="text-muted-foreground">Completed</dt><dd>{design.completed_at?.slice(0, 10) || '—'}</dd></div>
+                  <div><dt className="text-muted-foreground">Estimated hours</dt><dd>{design.estimated_hours ?? '—'}</dd></div>
+                  <div><dt className="text-muted-foreground">Actual hours</dt><dd>{design.actual_hours ?? '—'}</dd></div>
+                </dl>
               </Card>
             </div>
           )}
@@ -201,59 +188,37 @@ export function DesignDetailPage() {
             <Card className="p-5 space-y-3">
               <h3 className="text-sm font-semibold text-foreground">Revision History</h3>
               <div className="divide-y divide-border text-xs">
-                <div className="py-2.5 flex justify-between items-center">
-                  <div>
-                    <span className="font-mono font-bold text-foreground">v2.1 (Current)</span>
-                    <p className="text-muted-foreground mt-0.5">Updated glass thickness and seal profile to meet acoustic specs</p>
+                {versions.length === 0 && <p className="text-muted-foreground">No versions recorded.</p>}
+                {versions.map((version) => (
+                  <div key={version.id} className="py-2.5 flex justify-between items-center gap-3">
+                    <div>
+                      <span className="font-mono font-bold text-foreground">v{version.version_number}</span>
+                      {version.is_approved && <span className="ml-2 text-success">Approved</span>}
+                      {version.change_notes && <p className="text-muted-foreground mt-0.5">{version.change_notes}</p>}
+                    </div>
+                    <span className="text-muted-foreground">{new Date(version.created_at).toLocaleDateString()}</span>
                   </div>
-                  <span className="text-muted-foreground">Nov 18, 2026</span>
-                </div>
-                <div className="py-2.5 flex justify-between items-center">
-                  <div>
-                    <span className="font-mono font-bold text-foreground">v2.0</span>
-                    <p className="text-muted-foreground mt-0.5">Initial 3D render packet approved by client</p>
-                  </div>
-                  <span className="text-muted-foreground">Nov 14, 2026</span>
-                </div>
-                <div className="py-2.5 flex justify-between items-center">
-                  <div>
-                    <span className="font-mono font-bold text-foreground">v1.0</span>
-                    <p className="text-muted-foreground mt-0.5">Initial schematic CAD floorplan draft</p>
-                  </div>
-                  <span className="text-muted-foreground">Nov 10, 2026</span>
-                </div>
+                ))}
               </div>
             </Card>
           )}
 
           {activeTab === 'files' && (
             <Card className="p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-foreground">Attached CAD & Renders</h3>
-                <Button size="sm" variant="outline" onClick={() => toast.info('File upload', 'Simulating file selection…')}>
-                  <Upload className="size-3.5 mr-1" />
-                  Upload DWG / PDF
-                </Button>
-              </div>
+              <h3 className="text-sm font-semibold text-foreground">Design Version Files</h3>
               <div className="divide-y divide-border text-xs">
-                <div className="flex items-center justify-between py-2.5">
-                  <div className="flex items-center gap-2">
-                    <FileCode className="size-4 text-dept-designs" />
-                    <span className="font-medium text-foreground">Conference_Pods_v2.1_Production.dwg</span>
-                  </div>
-                  <Button variant="ghost" size="sm" onClick={() => toast.success('Downloading DWG')}>
-                    <Download className="size-3.5" />
-                  </Button>
-                </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <div className="flex items-center gap-2">
-                    <FileText className="size-4 text-muted-foreground" />
-                    <span className="font-medium text-foreground">Renderings_HighRes_Walkthrough.pdf</span>
-                  </div>
-                  <Button variant="ghost" size="sm" onClick={() => toast.success('Downloading PDF')}>
-                    <Download className="size-3.5" />
-                  </Button>
-                </div>
+                {versions.length === 0 && <p className="text-muted-foreground">No version files recorded.</p>}
+                {versions.map((version) => {
+                  const href = designFileLink(version.file_url)
+                  return (
+                    <div key={version.id} className="flex items-center gap-2 py-2.5">
+                      <FileText className="size-4 shrink-0 text-muted-foreground" />
+                      {href ? (
+                        <a className="text-primary hover:underline" href={href} target="_blank" rel="noreferrer">{version.file_name}</a>
+                      ) : <span>{version.file_name}</span>}
+                    </div>
+                  )
+                })}
               </div>
             </Card>
           )}
@@ -261,13 +226,15 @@ export function DesignDetailPage() {
           {activeTab === 'history' && (
             <Card className="p-5">
               <h3 className="text-sm font-semibold text-foreground mb-4">Design Activity Log</h3>
-              <ActivityTimeline
-                events={[
-                  { id: '1', title: 'Version v2.1 Uploaded', description: 'CAD drafting package finalized by Maya Krishnan', timeAgo: '1 day ago', tone: 'success' },
-                  { id: '2', title: 'Internal Review Passed', description: 'Production engineer signed off cut list', timeAgo: '3 days ago', tone: 'info' },
-                  { id: '3', title: 'Design Assignment Initiated', description: 'Created from enquiry ENQ-1046', timeAgo: '5 days ago', tone: 'primary' },
-                ]}
-              />
+              {history.length === 0 ? <p className="text-xs text-muted-foreground">No status changes recorded.</p> : (
+                <ActivityTimeline events={history.map((entry) => ({
+                  id: entry.id,
+                  title: entry.from_status ? `${entry.from_status} → ${entry.to_status}` : entry.to_status,
+                  description: entry.notes || undefined,
+                  actor: entry.changed_by_name || undefined,
+                  timeAgo: new Date(entry.created_at).toLocaleString(),
+                }))} />
+              )}
             </Card>
           )}
         </div>
@@ -280,23 +247,23 @@ export function DesignDetailPage() {
             <div className="space-y-2.5 text-xs">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Lead Designer:</span>
-                <span className="font-semibold text-foreground">{design.designer}</span>
+                <span className="font-semibold text-foreground">{design.assigned_designer_name || 'Unassigned'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Client:</span>
-                <span className="font-semibold text-foreground">{design.client}</span>
+                <span className="text-muted-foreground">Site / Location:</span>
+                <span className="font-semibold text-foreground">{design.site_location || '—'}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Enquiry Ref:</span>
-                <span className="font-mono text-primary">{design.enquiryCode}</span>
+                <span className="font-mono text-primary">{design.enquiry_number || '—'}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Target Date:</span>
-                <span className="text-foreground">{design.dueDate}</span>
+                <span className="text-foreground">{design.expected_completion_date || '—'}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Current Version:</span>
-                <span className="font-mono font-semibold text-foreground">{design.version}</span>
+                <span className="font-mono font-semibold text-foreground">{currentVersion != null ? `v${currentVersion}` : '—'}</span>
               </div>
             </div>
           </Card>

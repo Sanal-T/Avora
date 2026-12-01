@@ -50,11 +50,30 @@ class QuotationFollowUpRead(QuotationFollowUpBase):
     model_config = ConfigDict(from_attributes=True)
 
 
+class QuotationRevisionSnapshot(BaseModel):
+    status: str
+    subtotal: Decimal
+    discount_rate: Decimal
+    discount_amount: Decimal
+    tax_rate: Decimal
+    tax_amount: Decimal
+    currency: str
+    valid_until: date | None
+    sent_date: date | None
+    approved_at: datetime | None
+    approved_value: Decimal | None
+    remarks: str | None
+    items: list[QuotationItemRead]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class QuotationRevisionRead(BaseModel):
     id: uuid.UUID
     revision_number: int
     total_amount: Decimal
     change_summary: str | None = None
+    snapshot: QuotationRevisionSnapshot | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -104,6 +123,7 @@ class QuotationRead(BaseModel):
     quotation_number: str
     revision_number: int
     enquiry_id: uuid.UUID | None = None
+    enquiry_number: str | None = None
     design_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
     customer_id: uuid.UUID | None = None

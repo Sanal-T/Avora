@@ -1,6 +1,6 @@
-import { Briefcase, Factory, FileText, Inbox, IndianRupee, MessageSquare, MessagesSquare, PenTool, Users, type LucideIcon } from 'lucide-react'
+import { Briefcase, Factory, FileText, Inbox, IndianRupee, MessageSquare, MessagesSquare, PenTool, type LucideIcon } from 'lucide-react'
 
-export type DepartmentId = 'enquiries' | 'designs' | 'quotations' | 'projects' | 'production' | 'accounts' | 'feedback' | 'labour' | 'communications'
+export type DepartmentId = 'enquiries' | 'designs' | 'quotations' | 'projects' | 'production' | 'accounts' | 'feedback' | 'communications'
 
 type DepartmentMeta = {
   label: string
@@ -24,7 +24,6 @@ export const DEPARTMENT_META: Record<DepartmentId, DepartmentMeta> = {
   production: { label: 'Production', icon: Factory, color: 'var(--dept-production)', chip: 'bg-dept-production/10 text-dept-production', noun: 'work order', seriesLabel: 'Work orders' },
   accounts: { label: 'Accounts', icon: IndianRupee, color: 'var(--dept-labour)', chip: 'bg-amber-500/10 text-amber-600', noun: 'accounts record', seriesLabel: 'Invoices' },
   feedback: { label: 'Feedback', icon: MessageSquare, color: 'var(--dept-feedback)', chip: 'bg-dept-feedback/10 text-dept-feedback', noun: 'feedback request', seriesLabel: 'Feedback' },
-  labour: { label: 'Labour', icon: Users, color: 'var(--dept-labour)', chip: 'bg-dept-labour/10 text-dept-labour', noun: 'labour request', seriesLabel: 'Workers assigned' },
   communications: { label: 'Communications', icon: MessagesSquare, color: 'var(--dept-designs)', chip: 'bg-violet-500/10 text-violet-600', noun: 'request', seriesLabel: 'Messages' },
 }
 
@@ -40,5 +39,4 @@ export const CATEGORY_TO_DEPARTMENT: Record<string, DepartmentId> = {
   Quotation: 'quotations',
   Production: 'production',
   Feedback: 'feedback',
-  Labour: 'labour',
 }

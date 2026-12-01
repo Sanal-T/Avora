@@ -15,7 +15,6 @@ from app.models.customer import Customer
 from app.models.design import Design
 from app.models.enquiry import Enquiry, EnquiryStatusHistory
 from app.models.feedback import Feedback
-from app.models.labour import LabourRequest, Worker
 from app.models.production import WorkOrder
 from app.models.quotation import Quotation, QuotationFollowUp, QuotationStatusHistory
 from app.api.routes.sync_mirrors import READ_ROLES
@@ -26,7 +25,6 @@ from app.services import (
     design_service,
     enquiry_service,
     feedback_service,
-    labour_service,
     production_service,
     project_service,
     quotation_service,
@@ -172,23 +170,6 @@ def _build_feedback_summary(db: Session, date_from: date | None = None, date_to:
     return card, fb_summary
 
 
-def _build_labour_summary(db: Session) -> tuple[DepartmentSummary, Any]:
-    lab_summary = labour_service.get_labour_summary(db)
-    card = DepartmentSummary(
-        id="labour",
-        name="Labour",
-        primary_value=str(lab_summary.total_workers),
-        primary_label="Total workers",
-        metrics=[
-            Metric(label="Available", value=str(lab_summary.available_workers)),
-            Metric(label="Assigned", value=str(lab_summary.assigned_workers)),
-            Metric(label="Requests", value=str(lab_summary.pending_requests)),
-        ],
-        trend=f"{lab_summary.pending_requests} approvals pending",
-    )
-    return card, lab_summary
-
-
 def _has_finance_view_access(user: User) -> bool:
     if user.is_superuser:
         return True
@@ -249,8 +230,7 @@ def build_department_summaries_with_data(
             summaries.append(acc_card)
             raw_data["accounts"] = a_sum
 
-    lab_card, raw_data["labour"] = _build_labour_summary(db)
-    summaries.extend([fb_card, lab_card])
+    summaries.append(fb_card)
     return summaries, raw_data
 
 
@@ -277,14 +257,10 @@ def build_action_items(db: Session, prod_summary: Any = None, q_summary: Any = N
     if pending_follow_ups > 0:
         actions.append(ActionItem(title=f"{pending_follow_ups} quotations need follow-up", description="Contact clients on awaiting proposals", department_id="quotations"))
 
-    # Pending designs & pending labour requests in parallel/single-scalar queries
+    # Pending designs in single-scalar query
     pending_designs = db.query(func.count(Design.id)).filter(Design.is_deleted == False, Design.status.in_(["Not Started", "Revision Required"])).scalar() or 0
     if pending_designs > 0:
         actions.append(ActionItem(title=f"{pending_designs} designs awaiting action", description="Assign designers or review revisions", department_id="designs"))
-
-    pending_labour = db.query(func.count(LabourRequest.id)).filter(LabourRequest.status == "Pending").scalar() or 0
-    if pending_labour > 0:
-        actions.append(ActionItem(title=f"{pending_labour} labour requests awaiting approval", description="Review worker allocations", department_id="labour"))
 
     if not actions:
         actions.append(ActionItem(title="All operations on schedule", description="No urgent bottlenecks detected", department_id="enquiries"))
@@ -524,9 +500,6 @@ def get_department_summary(
         return card
     elif department_id == "feedback":
         card, _ = _build_feedback_summary(db, date_from, date_to)
-        return card
-    elif department_id == "labour":
-        card, _ = _build_labour_summary(db)
         return card
     elif department_id == "projects":
         p_sum = project_service.get_project_summary(db)

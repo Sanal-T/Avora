@@ -22,6 +22,7 @@ from app.schemas.quotation import (
     QuotationRead,
     QuotationRevisionCreate,
     QuotationRevisionRead,
+    QuotationRevisionSnapshot,
     QuotationStatusUpdate,
     QuotationSummaryResponse,
     QuotationUpdate,
@@ -45,7 +46,7 @@ def _round_currency(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def calculate_quotation_totals(items: list[QuotationItemCreate], discount_rate: Decimal, tax_rate: Decimal) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+def calculate_quotation_totals(items: list[QuotationItemCreate] | list[QuotationItem], discount_rate: Decimal, tax_rate: Decimal) -> tuple[Decimal, Decimal, Decimal, Decimal]:
     subtotal = Decimal("0.00")
     for it in items:
         line_total = _round_currency(Decimal(str(it.quantity)) * Decimal(str(it.unit_price)))
@@ -91,6 +92,7 @@ def _to_quotation_read(
                 revision_number=r.revision_number,
                 total_amount=r.total_amount,
                 change_summary=r.change_summary,
+                snapshot=r.snapshot,
                 created_at=r.created_at,
             )
             for r in quotation.revisions
@@ -126,6 +128,7 @@ def _to_quotation_read(
         quotation_number=quotation.quotation_number,
         revision_number=quotation.revision_number,
         enquiry_id=quotation.enquiry_id,
+        enquiry_number=quotation.enquiry.enquiry_number if quotation.enquiry else None,
         design_id=quotation.design_id,
         project_id=quotation.project_id,
         customer_id=quotation.customer_id,
@@ -183,6 +186,7 @@ def list_quotations(
         )
     options = [
         joinedload(Quotation.customer),
+        joinedload(Quotation.enquiry),
         joinedload(Quotation.work_order),
     ]
     if not compact:
@@ -225,19 +229,22 @@ def list_quotations(
     return total, combined[start : start + page_size]
 
 
-def get_quotation(db: Session, quotation_id: uuid.UUID) -> Quotation:
-    quotation = (
+def get_quotation(db: Session, quotation_id: uuid.UUID, *, for_update: bool = False) -> Quotation:
+    query = (
         db.query(Quotation)
         .options(
             joinedload(Quotation.customer),
+            joinedload(Quotation.enquiry),
             joinedload(Quotation.work_order),
             selectinload(Quotation.items),
             selectinload(Quotation.revisions),
             selectinload(Quotation.follow_ups).joinedload(QuotationFollowUp.assigned_employee),
         )
         .filter(Quotation.id == quotation_id, Quotation.is_deleted == False)
-        .first()
     )
+    if for_update:
+        query = query.with_for_update(of=Quotation)
+    quotation = query.first()
     if not quotation:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quotation not found.")
     return quotation
@@ -257,6 +264,8 @@ def create_quotation(db: Session, data: QuotationCreate, user_id: uuid.UUID | No
         quotation_number=quotation_number,
         revision_number=1,
         enquiry_id=data.enquiry_id,
+        design_id=data.design_id,
+        project_id=data.project_id,
         customer_id=data.customer_id,
         status="Draft",
         subtotal=subtotal,
@@ -267,6 +276,8 @@ def create_quotation(db: Session, data: QuotationCreate, user_id: uuid.UUID | No
         total_amount=total_amount,
         currency=data.currency,
         valid_until=data.valid_until,
+        sent_date=data.sent_date,
+        remarks=data.remarks,
     )
 
     try:
@@ -314,7 +325,7 @@ def create_quotation(db: Session, data: QuotationCreate, user_id: uuid.UUID | No
 
 
 def update_quotation(db: Session, quotation_id: uuid.UUID, data: QuotationUpdate, user_id: uuid.UUID | None = None) -> QuotationRead:
-    quotation = get_quotation(db, quotation_id)
+    quotation = get_quotation(db, quotation_id, for_update=True)
     if quotation.status in ["Approved", "Converted"]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -329,6 +340,9 @@ def update_quotation(db: Session, quotation_id: uuid.UUID, data: QuotationUpdate
         quotation.valid_until = data.valid_until
     if data.currency is not None:
         quotation.currency = data.currency
+    for field in ("design_id", "project_id", "sent_date", "remarks"):
+        if field in data.model_fields_set:
+            setattr(quotation, field, getattr(data, field))
 
     if data.items is not None:
         db.query(QuotationItem).filter(QuotationItem.quotation_id == quotation.id).delete()
@@ -345,8 +359,10 @@ def update_quotation(db: Session, quotation_id: uuid.UUID, data: QuotationUpdate
                 sort_order=idx + 1,
             )
             db.add(item)
+
+    if data.items is not None or data.discount_rate is not None or data.tax_rate is not None:
         subtotal, discount_amount, tax_amount, total_amount = calculate_quotation_totals(
-            data.items, quotation.discount_rate, quotation.tax_rate
+            data.items if data.items is not None else quotation.items, quotation.discount_rate, quotation.tax_rate
         )
         quotation.subtotal = subtotal
         quotation.discount_amount = discount_amount
@@ -422,15 +438,15 @@ def update_quotation_status(db: Session, quotation_id: uuid.UUID, data: Quotatio
 
 
 def create_quotation_revision(db: Session, quotation_id: uuid.UUID, data: QuotationRevisionCreate, user_id: uuid.UUID | None = None) -> QuotationRead:
-    quotation = get_quotation(db, quotation_id)
-
     try:
+        quotation = get_quotation(db, quotation_id, for_update=True)
         # 1. Archive current revision into QuotationRevision
         archived_rev = QuotationRevision(
             quotation_id=quotation.id,
             revision_number=quotation.revision_number,
             total_amount=quotation.total_amount,
             change_summary=data.change_summary,
+            snapshot=QuotationRevisionSnapshot.model_validate(quotation).model_dump(mode="json"),
             created_by_id=user_id,
         )
         db.add(archived_rev)
