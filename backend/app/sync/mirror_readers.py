@@ -369,6 +369,10 @@ def list_sync_quotations_as_read(
     return out
 
 
+def map_sync_production_status(raw_status: str | None) -> str:
+    return "completed" if (raw_status or "").strip().lower() in {"completed", "delivered", "closed"} else "active"
+
+
 def get_sync_production_counts(
     db: Session, date_from: date | None = None, date_to: date | None = None
 ) -> dict[str, int]:
@@ -384,8 +388,7 @@ def get_sync_production_counts(
     active = 0
     completed = 0
     for r in rows:
-        st = (r.production_status or "").strip().lower()
-        if st in {"completed", "delivered", "closed"}:
+        if map_sync_production_status(r.production_status) == "completed":
             completed += 1
         else:
             active += 1

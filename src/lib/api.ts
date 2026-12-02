@@ -596,7 +596,35 @@ export interface ProductionSlotCreateInput {
 
 export type ProductionSlotUpdateInput = Partial<ProductionSlotCreateInput>
 
+export interface ConfirmedProductionRecord {
+  id: string
+  job_card_no: string | null
+  job_card_date: string | null
+  project_name: string | null
+  client_name: string | null
+  confirmed_quotation_no: string | null
+  production_status: string | null
+  status_group: 'active' | 'completed'
+  source_created_at: string | null
+}
+
 export const productionApi = {
+  async listConfirmedWork(dateFrom?: string, dateTo?: string): Promise<ConfirmedProductionRecord[]> {
+    const query = new URLSearchParams()
+    if (dateFrom) query.set('date_from', dateFrom)
+    if (dateTo) query.set('date_to', dateTo)
+
+    const records: ConfirmedProductionRecord[] = []
+    for (let page = 1; ; page += 1) {
+      query.set('page', String(page))
+      const result = await apiFetch<{ items: ConfirmedProductionRecord[]; has_more: boolean }>(
+        `/api/dashboard/registers/work-confirmed?${query.toString()}`,
+      )
+      records.push(...result.items)
+      if (!result.has_more || !result.items.length) return records
+    }
+  },
+
   async listWorkOrders(params: { page?: number; page_size?: number; status?: string; search?: string; date_from?: string; date_to?: string; compact?: boolean } = {}): Promise<WorkOrderListResponse> {
     const query = new URLSearchParams()
     if (params.page) query.set('page', params.page.toString())

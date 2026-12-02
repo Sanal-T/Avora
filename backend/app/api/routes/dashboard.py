@@ -19,6 +19,7 @@ from app.models.production import WorkOrder
 from app.models.quotation import Quotation, QuotationFollowUp, QuotationStatusHistory
 from app.api.routes.sync_mirrors import READ_ROLES
 from app.models.sync_mirrors import SyncComplaint, SyncDesignTask, SyncEnquiry, SyncQuotation, SyncWorkConfirmed
+from app.sync.mirror_readers import map_sync_production_status
 from app.sync.source_readers import original_activity_rows, original_staff_names, read_original_rows, uses_original_databases
 from app.services import (
     accounts_service,
@@ -542,7 +543,7 @@ REGISTER_FIELDS = {
     "quotations": (SyncQuotation, "quote_no quote_id quote_version project_name client_name selected_option_label active_option_index source_rounded_total source_tax_amount include_tax source_grand_total source_status approval_status"),
     "enquiries": (SyncEnquiry, "sl_no project_name client_name designer_name linked_task_source_pk source_status"),
     "designs": (SyncDesignTask, "title assignee_source_pk task_date priority source_status"),
-    "work-confirmed": (SyncWorkConfirmed, "job_card_no project_name client_name confirmed_quotation_no quotation_amount production_status"),
+    "work-confirmed": (SyncWorkConfirmed, "job_card_no job_card_date project_name client_name confirmed_quotation_no quotation_amount production_status"),
     "complaints": (SyncComplaint, "sl_no client_name complaint_details rectified_by source_status"),
 }
 
@@ -568,5 +569,8 @@ def get_operational_register(
         item.update(id=row.source_pk, source_pk=row.source_pk)
         if model is SyncDesignTask:
             item["assignee_name"] = names.get(row.assignee_source_pk)
+        if model is SyncWorkConfirmed:
+            item["status_group"] = map_sync_production_status(row.production_status)
+            item["source_created_at"] = row.source_created_at
         items.append(item)
     return {"items": items, "has_more": len(rows) > size}

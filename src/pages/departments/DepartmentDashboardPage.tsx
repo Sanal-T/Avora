@@ -21,6 +21,7 @@ import { cn } from '../../lib/cn'
 import { rangeDates } from '../../lib/dates'
 import {
   apiFetch,
+  ApiError,
   enquiryApi,
   designApi,
   quotationApi,
@@ -45,7 +46,8 @@ interface DashboardRecord {
   siteLocation?: string
   approvalStatus?: string
   designValue?: string
-  link: string
+  sourceStatus?: string
+  link?: string
 }
 
 function normalizeFilterKey(label: string): string {
@@ -72,6 +74,7 @@ interface CachedDepartmentRecords {
   rawFeedback?: any[]
   feedbackFiles?: Record<string, { id: string; file_name: string }[]>
   rawProduction?: any[]
+  confirmedWorkNotice?: string
 }
 
 export function DepartmentDashboardPage({
@@ -113,6 +116,7 @@ export function DepartmentDashboardPage({
     initialRecords?.feedbackFiles || {},
   )
   const [rawProduction, setRawProduction] = useState<any[]>(initialRecords?.rawProduction || [])
+  const [confirmedWorkNotice, setConfirmedWorkNotice] = useState(initialRecords?.confirmedWorkNotice)
   const [productionTab, setProductionTab] = useState<'overview' | 'calendar'>('overview')
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date())
   const [loadingRecords, setLoadingRecords] = useState(!initialRecords)
@@ -167,9 +171,11 @@ export function DepartmentDashboardPage({
       if (cached.rawFeedback) setRawFeedback(cached.rawFeedback)
       if (cached.feedbackFiles) setFeedbackFiles(cached.feedbackFiles)
       if (cached.rawProduction) setRawProduction(cached.rawProduction)
+      setConfirmedWorkNotice(cached.confirmedWorkNotice)
       setLoadingRecords(false)
     } else {
       setLoadingRecords(true)
+      setConfirmedWorkNotice(undefined)
     }
     setLoadError(null)
 
@@ -254,9 +260,19 @@ export function DepartmentDashboardPage({
         })
         return { records: mapped, rawQuotations: items }
       } else if (departmentId === 'production') {
-        const res = await productionApi.listWorkOrders({ page_size: 2000, date_from: dateFrom, date_to: dateTo, compact: true })
+        const [res, confirmed] = await Promise.all([
+          productionApi.listWorkOrders({ page_size: 2000, date_from: dateFrom, date_to: dateTo, compact: true }),
+          productionApi.listConfirmedWork(dateFrom, dateTo)
+            .then((items) => ({ items, notice: undefined }))
+            .catch((error: unknown) => ({
+              items: [],
+              notice: error instanceof ApiError && error.status === 403
+                ? 'Your role cannot view confirmed work from the scheduler.'
+                : 'Could not load confirmed work from the scheduler.',
+            })),
+        ])
         const items = res.items || []
-        const mapped = items.map((wo) => {
+        const mapped: DashboardRecord[] = items.map((wo) => {
           const st = (wo.status || '').toLowerCase()
           let status = 'active'
           if (st.includes('complet')) status = 'completed'
@@ -273,7 +289,21 @@ export function DepartmentDashboardPage({
             link: `/production/${wo.id}`,
           }
         })
-        return { records: mapped, rawProduction: items }
+        const confirmedRows: DashboardRecord[] = confirmed.items.map((record) => ({
+          id: `confirmed-${record.id}`,
+          code: record.job_card_no?.trim() || '—',
+          title: record.project_name?.trim() || 'Confirmed work',
+          clientName: record.client_name?.trim(),
+          subtitle: record.confirmed_quotation_no ? `Quote: ${record.confirmed_quotation_no}` : undefined,
+          status: record.status_group,
+          sourceStatus: record.production_status?.trim(),
+          date: record.job_card_date || record.source_created_at?.slice(0, 10),
+        }))
+        return {
+          records: [...mapped, ...confirmedRows],
+          rawProduction: items,
+          confirmedWorkNotice: confirmed.notice,
+        }
       } else if (departmentId === 'feedback') {
         const res = await feedbackApi.listFeedback({ page_size: 2000, date_from: dateFrom, date_to: dateTo })
         const items = res.items || []
@@ -311,6 +341,7 @@ export function DepartmentDashboardPage({
         if (payload.rawFeedback !== undefined) setRawFeedback(payload.rawFeedback)
         if (payload.feedbackFiles !== undefined) setFeedbackFiles(payload.feedbackFiles)
         if (payload.rawProduction !== undefined) setRawProduction(payload.rawProduction)
+        setConfirmedWorkNotice(payload.confirmedWorkNotice)
       })
       .catch((err: any) => {
         console.warn(`Could not load records for ${departmentId}:`, err)
@@ -404,7 +435,7 @@ export function DepartmentDashboardPage({
         const matchTitle = rec.title.toLowerCase().includes(q)
         const matchClientName = (rec.clientName || '').toLowerCase().includes(q)
         const matchSubtitle = (rec.subtitle || '').toLowerCase().includes(q)
-        const matchStatus = (rec.status || '').toLowerCase().includes(q)
+        const matchStatus = rec.status.toLowerCase().includes(q) || (rec.sourceStatus || '').toLowerCase().includes(q)
         if (!matchCode && !matchTitle && !matchClientName && !matchSubtitle && !matchStatus) {
           return false
         }
@@ -936,6 +967,9 @@ export function DepartmentDashboardPage({
           </div>
 
           {/* Table Data */}
+          {departmentId === 'production' && confirmedWorkNotice && (
+            <p role="status" className="pt-2 text-xs text-muted-foreground">{confirmedWorkNotice}</p>
+          )}
           <div className="overflow-x-auto mt-2">
             <table className="w-full table-fixed text-left text-xs">
               <thead>
@@ -1011,13 +1045,9 @@ export function DepartmentDashboardPage({
                   paginatedRecords.map((rec) => (
                     <tr key={rec.id} className="hover:bg-muted/30 transition-colors">
                       <td className="py-2.5 pr-3 font-mono font-bold whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => navigate(rec.link)}
-                          className="text-primary hover:underline cursor-pointer"
-                        >
-                          {rec.code}
-                        </button>
+                        {rec.link ? (
+                          <Link to={rec.link} className="text-primary hover:underline">{rec.code}</Link>
+                        ) : rec.code}
                       </td>
                       {departmentId === 'quotations' && (
                         <td className="py-2.5 px-3 text-foreground truncate" title={rec.clientName || '—'}>
@@ -1028,6 +1058,9 @@ export function DepartmentDashboardPage({
                         <p className="font-semibold text-foreground">{rec.title}</p>
                         {rec.assignedTo && (
                           <p className="text-[11px] text-muted-foreground">{rec.assignedTo}</p>
+                        )}
+                        {departmentId === 'production' && rec.clientName && (
+                          <p className="text-[11px] text-muted-foreground">{rec.clientName}</p>
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-muted-foreground max-w-xs truncate" title={rec.subtitle}>
@@ -1052,7 +1085,7 @@ export function DepartmentDashboardPage({
                           <td className="py-2.5 px-3 font-mono font-medium text-foreground whitespace-nowrap">{rec.designValue || '—'}</td>
                         </>
                       )}
-                      <td className="py-2.5 pl-3 whitespace-nowrap">
+                      <td className="py-2.5 pl-3 whitespace-nowrap" title={rec.sourceStatus}>
                         <StatusBadge department={departmentId} status={rec.status} />
                       </td>
                     </tr>
