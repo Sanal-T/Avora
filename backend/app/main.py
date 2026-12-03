@@ -16,6 +16,7 @@ from app.api.router import api_router
 from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.services import notification_service
+from app.sync.google_feedback import import_google_feedback
 
 # Configure structured system logging with ISO timestamps
 logging.basicConfig(
@@ -54,16 +55,30 @@ async def _reminder_scheduler_loop() -> None:
         await asyncio.sleep(3600)
 
 
+async def _google_feedback_loop() -> None:
+    while True:
+        try:
+            imported, failed = await asyncio.to_thread(import_google_feedback, settings)
+            if imported or failed:
+                logger.info("Google feedback: %s imported, %s to retry", imported, failed)
+        except Exception as exc:
+            logger.warning("Google feedback sync failed (%s). Check Google authorization and AVORA database access.", type(exc).__name__)
+        await asyncio.sleep(300)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    task: asyncio.Task | None = None
+    tasks = []
     if settings.app_env.lower() != "test":
-        task = asyncio.create_task(_reminder_scheduler_loop())
+        tasks.append(asyncio.create_task(_reminder_scheduler_loop()))
+        if settings.google_feedback_credentials_file:
+            tasks.append(asyncio.create_task(_google_feedback_loop()))
     try:
         yield
     finally:
-        if task is not None:
+        for task in tasks:
             task.cancel()
+        for task in tasks:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 

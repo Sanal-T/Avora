@@ -771,15 +771,13 @@ export function DepartmentDashboardPage({
                           {imgs.length > 0 ? (
                             <div className="flex flex-wrap gap-1.5">
                               {imgs.map((img) => (
-                                <a
+                                <Link
                                   key={img.id}
-                                  href={`/api/files/${img.id}/download`}
-                                  target="_blank"
-                                  rel="noreferrer"
+                                  to={`/feedback/${f.id}`}
                                   className="text-primary underline"
                                 >
                                   {img.file_name}
-                                </a>
+                                </Link>
                               ))}
                             </div>
                           ) : (

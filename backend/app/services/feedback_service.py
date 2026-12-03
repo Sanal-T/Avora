@@ -29,9 +29,10 @@ def _to_feedback_read(fb: Feedback) -> FeedbackRead:
         resolved_at=fb.resolved_at,
         created_at=fb.created_at,
         updated_at=fb.updated_at,
-        customer_name=fb.customer.name if fb.customer else None,
+        customer_name=fb.customer.name if fb.customer else fb.submitted_customer_name,
         customer_company=fb.customer.company_name if fb.customer else None,
-        work_order_number=fb.work_order.work_order_number if fb.work_order else None,
+        work_order_number=fb.work_order.work_order_number if fb.work_order else fb.submitted_job_card,
+        source_system="google_forms" if fb.google_response_key else None,
     )
 
 
