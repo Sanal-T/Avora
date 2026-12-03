@@ -156,6 +156,29 @@ def read_original_production(date_from, date_to, *, offset=0, limit=None):
         return conn.execute(text(sql), params).mappings().all()
 
 
+def read_scheduler_finance_totals():
+    if not source_enabled(SOURCE_SCHEDULER):
+        return None
+    with source_engine(SOURCE_SCHEDULER).connect() as conn:
+        return conn.execute(text("""
+            SELECT confirmed.jobs, confirmed.advances, confirmed.receivables,
+                   purchases.purchase_count, purchases.payables
+            FROM (
+                SELECT count(*) AS jobs,
+                       COALESCE(sum(advance_received::numeric), 0) AS advances,
+                       GREATEST(COALESCE(sum(quotation_amount::numeric), 0)
+                                - COALESCE(sum(advance_received::numeric), 0), 0) AS receivables
+                FROM public.accounts_work_confirmed
+            ) confirmed
+            CROSS JOIN (
+                SELECT count(*) AS purchase_count,
+                       GREATEST(COALESCE(sum(amount::numeric), 0)
+                                - COALESCE(sum(paid_amount::numeric), 0), 0) AS payables
+                FROM public.accounts_purchases
+            ) purchases
+        """)).one()
+
+
 def read_scheduler_accounts(ledger):
     if not source_enabled(SOURCE_SCHEDULER):
         return []

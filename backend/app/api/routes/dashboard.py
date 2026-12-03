@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, literal, select, union_all
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import get_current_active_user, get_db, require_roles
@@ -20,9 +20,8 @@ from app.models.quotation import Quotation, QuotationFollowUp, QuotationStatusHi
 from app.api.routes.sync_mirrors import READ_ROLES
 from app.models.sync_mirrors import SyncComplaint, SyncDesignTask, SyncEnquiry, SyncQuotation
 from app.sync.mirror_readers import map_sync_production_status
-from app.sync.source_readers import original_activity_rows, original_staff_names, read_original_production, read_original_rows, uses_original_databases
+from app.sync.source_readers import original_activity_rows, original_staff_names, read_original_production, read_original_rows, read_scheduler_finance_totals, uses_original_databases
 from app.services import (
-    accounts_service,
     design_service,
     enquiry_service,
     feedback_service,
@@ -178,6 +177,30 @@ def _has_finance_view_access(user: User) -> bool:
     return any(role in user_role_names for role in FINANCE_VIEW_ROLES)
 
 
+def _build_accounts_summary() -> DepartmentSummary:
+    try:
+        totals = read_scheduler_finance_totals()
+    except SQLAlchemyError:
+        totals = None
+    if totals is None:
+        return DepartmentSummary(
+            id="accounts", name="Accounts", primary_value="Unavailable",
+            primary_label="Balance receivables", metrics=[], trend="Scheduler finance unavailable",
+        )
+    return DepartmentSummary(
+        id="accounts",
+        name="Accounts",
+        primary_value=f"₹{totals.receivables:,.2f}".removesuffix(".00"),
+        primary_label="Balance receivables",
+        metrics=[
+            Metric(label="Advances received", value=f"₹{totals.advances:,.2f}".removesuffix(".00")),
+            Metric(label="Pending payables", value=f"₹{totals.payables:,.2f}".removesuffix(".00")),
+            Metric(label="Work confirmed", value=str(totals.jobs)),
+        ],
+        trend=f"{totals.purchase_count} purchases · all time",
+    )
+
+
 def build_department_summaries(db: Session, date_from: date | None = None, date_to: date | None = None) -> list[DepartmentSummary]:
     summaries, _ = build_department_summaries_with_data(db, date_from, date_to)
     return summaries
@@ -205,31 +228,7 @@ def build_department_summaries_with_data(
     }
 
     if include_accounts:
-        try:
-            with db.begin_nested():
-                a_sum = accounts_service.get_accounts_summary(db)
-        except ProgrammingError as exc:
-            if getattr(exc.orig, "pgcode", None) != "42501":
-                raise
-            summaries.append(DepartmentSummary(
-                id="accounts", name="Accounts", primary_value="Unavailable",
-                primary_label="Total invoiced", metrics=[], trend="Database access restricted",
-            ))
-        else:
-            acc_card = DepartmentSummary(
-                id="accounts",
-                name="Accounts",
-                primary_value=_format_inr(a_sum.total_invoiced),
-                primary_label="Total invoiced",
-                metrics=[
-                    Metric(label="Received", value=_format_inr(a_sum.total_received)),
-                    Metric(label="Outstanding", value=_format_inr(a_sum.outstanding_balance)),
-                    Metric(label="Overdue", value=str(a_sum.overdue_payments)),
-                ],
-                trend=f"{a_sum.collection_rate}% collected",
-            )
-            summaries.append(acc_card)
-            raw_data["accounts"] = a_sum
+        summaries.append(_build_accounts_summary())
 
     summaries.append(fb_card)
     return summaries, raw_data
@@ -522,19 +521,7 @@ def get_department_summary(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Operation not permitted. Required roles: {FINANCE_VIEW_ROLES}",
             )
-        a_sum = accounts_service.get_accounts_summary(db)
-        return DepartmentSummary(
-            id="accounts",
-            name="Accounts",
-            primary_value=_format_inr(a_sum.total_invoiced),
-            primary_label="Total invoiced",
-            metrics=[
-                Metric(label="Received", value=_format_inr(a_sum.total_received)),
-                Metric(label="Outstanding", value=_format_inr(a_sum.outstanding_balance)),
-                Metric(label="Overdue", value=str(a_sum.overdue_payments)),
-            ],
-            trend=f"{a_sum.collection_rate}% collected",
-        )
+        return _build_accounts_summary()
 
     raise HTTPException(status_code=404, detail="Unknown dashboard department")
 
