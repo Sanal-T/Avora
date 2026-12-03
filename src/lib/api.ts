@@ -1271,10 +1271,11 @@ export interface AccountsListResponse {
   page_size: number
 }
 
-export type SchedulerLedger = 'work-confirmed' | 'purchases'
+export type SchedulerLedger = 'work-confirmed' | 'purchases' | 'billing'
 
 export interface SchedulerLedgerEntry {
   id: number
+  document_index?: number | null
   reference: string | null
   document_number: string | null
   party_name: string

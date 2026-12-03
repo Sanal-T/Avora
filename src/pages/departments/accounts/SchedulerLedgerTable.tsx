@@ -20,6 +20,7 @@ export function SchedulerLedgerTable({ ledger, refresh }: { ledger: SchedulerLed
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const isPurchases = ledger === 'purchases'
+  const isBilling = ledger === 'billing'
 
   useEffect(() => {
     const request = new AbortController()
@@ -35,7 +36,7 @@ export function SchedulerLedgerTable({ ledger, refresh }: { ledger: SchedulerLed
   }, [ledger, refresh])
 
   const term = search.trim().toLowerCase()
-  const rows = (items || []).filter((row) => !term || [row.reference, row.document_number, row.party_name, row.description]
+  const rows = (items || []).filter((row) => !term || [row.reference, row.document_number, row.party_name, row.description, row.status]
     .some((value) => value?.toLowerCase().includes(term)))
   const schedulerOrigin = import.meta.env.VITE_SCHEDULER_URL || `http://${window.location.hostname}:5050`
 
@@ -48,7 +49,7 @@ export function SchedulerLedgerTable({ ledger, refresh }: { ledger: SchedulerLed
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={isPurchases ? 'Search vendor, purchase or invoice' : 'Search customer, project or quote'}
+          placeholder={isPurchases ? 'Search vendor, purchase or invoice' : isBilling ? 'Search customer, project or document' : 'Search customer, project or quote'}
           className="w-full max-w-sm rounded-md border bg-background px-3 py-2 text-sm"
         />
       </div>
@@ -65,21 +66,21 @@ export function SchedulerLedgerTable({ ledger, refresh }: { ledger: SchedulerLed
               <tr>
                 <th className="px-4 py-3">{isPurchases ? 'Purchase' : 'Job card'}</th>
                 <th className="px-4 py-3">{isPurchases ? 'Vendor / Item' : 'Customer / Project'}</th>
-                <th className="px-4 py-3">{isPurchases ? 'Vendor invoice' : 'Quotation'}</th>
-                <th className="px-4 py-3">{isPurchases ? 'Bill date' : 'Job card date'}</th>
+                <th className="px-4 py-3">{isPurchases ? 'Vendor invoice' : isBilling ? 'Document number' : 'Quotation'}</th>
+                <th className="px-4 py-3">{isPurchases || isBilling ? 'Bill date' : 'Job card date'}</th>
                 {isPurchases && <th className="px-4 py-3">Due date</th>}
-                <th className="px-4 py-3 text-right">{isPurchases ? 'Amount' : 'Quote amount'}</th>
-                <th className="px-4 py-3 text-right">{isPurchases ? 'Paid' : 'Advance received'}</th>
-                <th className="px-4 py-3 text-right">Balance</th>
-                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">{isPurchases || isBilling ? 'Amount' : 'Quote amount'}</th>
+                {!isBilling && <th className="px-4 py-3 text-right">{isPurchases ? 'Paid' : 'Advance received'}</th>}
+                {!isBilling && <th className="px-4 py-3 text-right">Balance</th>}
+                <th className="px-4 py-3">{isBilling ? 'Document type' : 'Status'}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {rows.map((row) => (
-                <tr key={row.id} className="hover:bg-muted/20">
+                <tr key={`${row.id}:${row.document_index ?? ''}`} className="hover:bg-muted/20">
                   <td className="whitespace-nowrap px-4 py-3">
                     <a
-                      href={new URL(`/accounts/${ledger}?record=${row.id}`, schedulerOrigin).href}
+                      href={new URL(`/accounts/${isBilling ? 'work-confirmed' : ledger}?record=${row.id}`, schedulerOrigin).href}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="font-medium text-primary hover:underline"
@@ -95,8 +96,8 @@ export function SchedulerLedgerTable({ ledger, refresh }: { ledger: SchedulerLed
                   <td className="whitespace-nowrap px-4 py-3">{row.record_date || '—'}</td>
                   {isPurchases && <td className="whitespace-nowrap px-4 py-3">{row.due_date || '—'}</td>}
                   <td className="px-4 py-3 text-right tabular-nums">{formatAmount(row.amount)}</td>
-                  <td className="px-4 py-3 text-right tabular-nums">{formatAmount(row.paid)}</td>
-                  <td className="px-4 py-3 text-right font-medium tabular-nums">{formatAmount(row.balance)}</td>
+                  {!isBilling && <td className="px-4 py-3 text-right tabular-nums">{formatAmount(row.paid)}</td>}
+                  {!isBilling && <td className="px-4 py-3 text-right font-medium tabular-nums">{formatAmount(row.balance)}</td>}
                   <td className="whitespace-nowrap px-4 py-3">{row.status ? (STATUS_LABELS[row.status] || row.status) : '—'}</td>
                 </tr>
               ))}
