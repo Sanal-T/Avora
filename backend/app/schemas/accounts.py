@@ -111,11 +111,12 @@ class AccountsSummaryResponse(BaseModel):
     collection_rate: float
 
 
-SchedulerLedger = Literal["work-confirmed", "purchases"]
+SchedulerLedger = Literal["work-confirmed", "purchases", "billing"]
 
 
 class SchedulerLedgerEntry(BaseModel):
     id: int
+    document_index: int | None = None
     reference: str | None
     document_number: str | None
     party_name: str

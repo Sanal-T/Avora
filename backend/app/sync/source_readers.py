@@ -5,7 +5,7 @@ from uuid import NAMESPACE_URL, uuid5
 from sqlalchemy import create_engine, text
 
 from app.sync.config import get_sync_config
-from app.sync.mapper import extract_selected_quotation_option, parse_datetime, parse_decimal, SOURCE_QUOTATIONS, SOURCE_SCHEDULER
+from app.sync.mapper import extract_selected_quotation_option, parse_date, parse_datetime, parse_decimal, parse_json_value, SOURCE_QUOTATIONS, SOURCE_SCHEDULER
 from app.models.sync_mirrors import SyncComplaint, SyncDesignTask, SyncEnquiry, SyncQuotation
 
 
@@ -159,6 +159,42 @@ def read_original_production(date_from, date_to, *, offset=0, limit=None):
 def read_scheduler_accounts(ledger):
     if not source_enabled(SOURCE_SCHEDULER):
         return []
+    if ledger == "billing":
+        with source_engine(SOURCE_SCHEDULER).connect() as conn:
+            jobs = conn.execute(text("""
+                SELECT id, job_card_no AS reference, client_name AS party_name,
+                       project_name AS description, bills_info
+                FROM public.accounts_work_confirmed
+                WHERE bills_info IS NOT NULL
+            """)).mappings().all()
+        documents = []
+        for job in jobs:
+            bills = parse_json_value(job["bills_info"])
+            if not isinstance(bills, list):
+                continue
+            for index, bill in enumerate(bills):
+                if not isinstance(bill, dict):
+                    continue
+                number = str(bill.get("invoice_no") or "").strip()
+                if not number:
+                    continue
+                amount = parse_decimal(bill.get("amount"))
+                bill_date = parse_date(bill.get("date"))
+                documents.append({
+                    "id": job["id"],
+                    "reference": job["reference"],
+                    "party_name": job["party_name"],
+                    "description": job["description"],
+                    "document_index": index,
+                    "document_number": number,
+                    "amount": amount if amount is not None and amount.is_finite() else None,
+                    "status": str(bill.get("type") or "").strip() or "Unspecified",
+                    "record_date": bill_date.isoformat() if bill_date else None,
+                    "paid": None,
+                    "balance": None,
+                    "due_date": None,
+                })
+        return sorted(documents, key=lambda row: (row["record_date"] or "", row["id"], row["document_index"]), reverse=True)
     if ledger == "work-confirmed":
         sql = """
             SELECT id, job_card_no AS reference, confirmed_quotation_no AS document_number,
