@@ -34,9 +34,10 @@ const inFlightGetRequests = new Map<string, Promise<any>>()
 
 export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const method = (options.method || 'GET').toUpperCase()
+  const shareRequest = method === 'GET' && !options.body && !options.signal
 
-  // For GET requests, deduplicate concurrent identical requests to prevent request storms
-  if (method === 'GET' && !options.body) {
+  // A caller's abort signal must never cancel another caller's request.
+  if (shareRequest) {
     const existing = inFlightGetRequests.get(endpoint)
     if (existing) {
       return existing as Promise<T>
@@ -106,7 +107,7 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
 
   const promise = executeFetch()
 
-  if (method === 'GET' && !options.body) {
+  if (shareRequest) {
     inFlightGetRequests.set(endpoint, promise)
     const clearRequest = () => inFlightGetRequests.delete(endpoint)
     promise.then(clearRequest, clearRequest)
@@ -598,6 +599,8 @@ export type ProductionSlotUpdateInput = Partial<ProductionSlotCreateInput>
 
 export interface ConfirmedProductionRecord {
   id: string
+  enquiry_id: string | null
+  enquiry_number: number | null
   job_card_no: string | null
   job_card_date: string | null
   project_name: string | null
@@ -606,6 +609,9 @@ export interface ConfirmedProductionRecord {
   production_status: string | null
   status_group: 'active' | 'completed'
   source_created_at: string | null
+  remarks: string | null
+  record_date: string | null
+  added_at: string | null
 }
 
 export const productionApi = {
@@ -1265,7 +1271,26 @@ export interface AccountsListResponse {
   page_size: number
 }
 
+export type SchedulerLedger = 'work-confirmed' | 'purchases'
+
+export interface SchedulerLedgerEntry {
+  id: number
+  reference: string | null
+  document_number: string | null
+  party_name: string
+  description: string | null
+  amount: string | null
+  paid: string | null
+  balance: string | null
+  status: string | null
+  record_date: string | null
+  due_date: string | null
+}
+
 export const accountsApi = {
+  listSchedulerLedger(ledger: SchedulerLedger, signal?: AbortSignal) {
+    return apiFetch<SchedulerLedgerEntry[]>(`/api/accounts/scheduler/${ledger}`, { signal })
+  },
   async list(params: { page?: number; page_size?: number; status?: string; search?: string; compact?: boolean } = {}): Promise<AccountsListResponse> {
     const query = new URLSearchParams()
     if (params.page) query.set('page', params.page.toString())

@@ -1,6 +1,7 @@
 import uuid
 from typing import Annotated
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_roles
@@ -12,8 +13,11 @@ from app.schemas.accounts import (
     AccountsSummaryResponse,
     InvoiceCreate,
     PaymentCreate,
+    SchedulerLedger,
+    SchedulerLedgerEntry,
 )
 from app.services import accounts_service
+from app.sync.source_readers import read_scheduler_accounts
 
 router = APIRouter()
 
@@ -61,6 +65,17 @@ def list_accounts_records(
         compact=compact,
     )
     return AccountsListResponse(total=total, items=items, page=page, page_size=page_size)
+
+
+@router.get("/scheduler/{ledger}", response_model=list[SchedulerLedgerEntry])
+def list_scheduler_accounts(
+    ledger: SchedulerLedger,
+    current_user: Annotated[User, Depends(require_roles(FINANCE_VIEW_ROLES))],
+):
+    try:
+        return read_scheduler_accounts(ledger)
+    except SQLAlchemyError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not load the Scheduler accounts register") from None
 
 
 @router.get("/{record_id}", response_model=AccountsRecordRead)

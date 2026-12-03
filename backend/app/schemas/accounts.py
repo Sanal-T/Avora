@@ -1,6 +1,7 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -108,3 +109,20 @@ class AccountsSummaryResponse(BaseModel):
     total_received: Decimal
     outstanding_balance: Decimal
     collection_rate: float
+
+
+SchedulerLedger = Literal["work-confirmed", "purchases"]
+
+
+class SchedulerLedgerEntry(BaseModel):
+    id: int
+    reference: str | None
+    document_number: str | None
+    party_name: str
+    description: str | None
+    amount: Decimal | None
+    paid: Decimal | None
+    balance: Decimal | None
+    status: str | None
+    record_date: str | None
+    due_date: str | None

@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, text
 
 from app.sync.config import get_sync_config
 from app.sync.mapper import extract_selected_quotation_option, parse_datetime, parse_decimal, SOURCE_QUOTATIONS, SOURCE_SCHEDULER
-from app.models.sync_mirrors import SyncComplaint, SyncDesignTask, SyncEnquiry, SyncQuotation, SyncWorkConfirmed
+from app.models.sync_mirrors import SyncComplaint, SyncDesignTask, SyncEnquiry, SyncQuotation
 
 
 # Table names, date expressions, and selectable columns are application constants.
@@ -14,7 +14,6 @@ SOURCES = {
     SyncDesignTask: ("tasks", "task_date", "status, deadline_at", "title, description, priority, user_id, total_active_seconds, completed_at", ("title", "description")),
     SyncEnquiry: ("enquiries_register", "start_date", "status", "sl_no, department, sub_category, project_name, quotation_amount, priority, target_date, remarks, client_name, site_location, designer_name, quotation_number, job_card_no, linked_task_id", ("project_name", "client_name", "quotation_number", "job_card_no")),
     SyncQuotation: ("quotations", "quote_date", "status, approval_status, grand_total", "quote_no, quote_id, quote_version, project_name, client_name, place, approved_at, rounded_total, tax_percent, tax_amount, active_option_index, options", ("quote_no", "quote_id", "project_name", "client_name")),
-    SyncWorkConfirmed: ("accounts_work_confirmed", "job_card_date", "production_status", "job_card_no, project_name, client_name, confirmed_quotation_no, quotation_amount", ("job_card_no", "project_name", "client_name")),
     SyncComplaint: ("complaints_register", "complaint_date", "status", "sl_no, category, complaint_details, rectified_by, resolution_notes, rectified_date, client_name, client_phone, linked_task_title", ("category",)),
 }
 
@@ -105,6 +104,81 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
             row.assignee_source_pk = str(data.get("user_id") or "")
         result.append(row)
     return result
+
+
+def read_original_production(date_from, date_to, *, offset=0, limit=None):
+    if not source_enabled(SOURCE_SCHEDULER):
+        return []
+    sql = """
+        WITH production_enquiries AS (
+            SELECT * FROM public.enquiries_register
+            WHERE lower(trim(status)) IN ('production', 'under production', 'completed')
+        ), production_register AS (
+            SELECT 'enquiry-' || e.id::text AS id, e.id::text AS enquiry_id,
+                   e.sl_no AS enquiry_number, e.job_card_no,
+                   NULLIF(trim(e.job_card_date::text), '')::date AS job_card_date,
+                   e.project_name, e.client_name, e.quotation_number AS confirmed_quotation_no,
+                   e.quotation_amount, e.status AS production_status, e.remarks,
+                   e.created_at AS source_created_at, e.updated_at, e.production_added_at AS added_at,
+                   COALESCE(NULLIF(trim(e.job_card_date::text), '')::date, e.updated_at::date, e.created_at::date) AS record_date
+            FROM production_enquiries e
+            UNION ALL
+            SELECT w.id::text, NULL, NULL, w.job_card_no,
+                   NULLIF(trim(w.job_card_date::text), '')::date,
+                   w.project_name, w.client_name, w.confirmed_quotation_no,
+                   w.quotation_amount, w.production_status, NULL, w.created_at, w.updated_at,
+                   NULLIF(trim(w.created_at::text), '')::timestamptz,
+                   COALESCE(NULLIF(trim(w.job_card_date::text), '')::date, w.created_at::date)
+            FROM public.accounts_work_confirmed w
+            WHERE NOT EXISTS (
+                SELECT 1 FROM production_enquiries e
+                WHERE e.linked_work_confirmed_id = w.id
+                   OR (NULLIF(lower(trim(e.job_card_no)), '') = lower(trim(w.job_card_no)))
+            )
+        )
+        SELECT id, enquiry_id, enquiry_number, job_card_no, job_card_date,
+               project_name, client_name, confirmed_quotation_no, quotation_amount,
+               production_status, remarks, source_created_at, record_date, added_at
+        FROM production_register
+        WHERE 1=1
+    """
+    params = {}
+    if date_from:
+        sql += " AND record_date >= :date_from"
+        params["date_from"] = date_from
+    if date_to:
+        sql += " AND record_date <= :date_to"
+        params["date_to"] = date_to
+    if limit is not None:
+        sql += " ORDER BY record_date DESC NULLS LAST, updated_at DESC NULLS LAST, id DESC LIMIT :limit OFFSET :offset"
+        params.update(limit=limit, offset=offset)
+    with source_engine(SOURCE_SCHEDULER).connect() as conn:
+        return conn.execute(text(sql), params).mappings().all()
+
+
+def read_scheduler_accounts(ledger):
+    if not source_enabled(SOURCE_SCHEDULER):
+        return []
+    if ledger == "work-confirmed":
+        sql = """
+            SELECT id, job_card_no AS reference, confirmed_quotation_no AS document_number,
+                   client_name AS party_name, project_name AS description, quotation_amount AS amount,
+                   advance_received AS paid, balance_amount AS balance, billing_status AS status,
+                   NULLIF(trim(job_card_date::text), '') AS record_date, NULL::text AS due_date
+            FROM public.accounts_work_confirmed
+            ORDER BY record_date DESC NULLS LAST, id DESC
+        """
+    else:
+        sql = """
+            SELECT id, purchase_no AS reference, invoice_no AS document_number,
+                   vendor_name AS party_name, description, amount, paid_amount AS paid,
+                   GREATEST(amount - COALESCE(paid_amount, 0), 0) AS balance, payment_status AS status,
+                   NULLIF(trim(bill_date::text), '') AS record_date, NULLIF(trim(due_date::text), '') AS due_date
+            FROM public.accounts_purchases
+            ORDER BY record_date DESC NULLS LAST, id DESC
+        """
+    with source_engine(SOURCE_SCHEDULER).connect() as conn:
+        return conn.execute(text(sql)).mappings().all()
 
 
 def original_staff_names():

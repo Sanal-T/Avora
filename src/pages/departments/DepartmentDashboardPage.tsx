@@ -48,7 +48,15 @@ interface DashboardRecord {
   designValue?: string
   sourceStatus?: string
   link?: string
+  schedulerLink?: string
+  addedAt?: string | null
 }
+
+const productionAddedTime = new Intl.DateTimeFormat('en-IN', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'Asia/Kolkata',
+})
 
 function normalizeFilterKey(label: string): string {
   const l = label.toLowerCase()
@@ -127,6 +135,15 @@ export function DepartmentDashboardPage({
   const [page, setPage] = useState(1)
   const pageSize = 10
   const handledRefreshRef = useRef(0)
+
+  useEffect(() => {
+    if (departmentId !== 'production') return
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') setRefreshTrigger((prev) => prev + 1)
+    }
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => document.removeEventListener('visibilitychange', refreshWhenVisible)
+  }, [departmentId])
 
   // Load summary KPIs (SWR cached per department & range)
   useEffect(() => {
@@ -267,8 +284,8 @@ export function DepartmentDashboardPage({
             .catch((error: unknown) => ({
               items: [],
               notice: error instanceof ApiError && error.status === 403
-                ? 'Your role cannot view confirmed work from the scheduler.'
-                : 'Could not load confirmed work from the scheduler.',
+                ? 'Your role cannot view production records from the scheduler.'
+                : 'Could not load production records from the scheduler.',
             })),
         ])
         const items = res.items || []
@@ -285,19 +302,30 @@ export function DepartmentDashboardPage({
             subtitle: wo.customer_company || wo.customer_name || 'Production Order',
             status,
             date: wo.planned_end_date || wo.planned_start_date || 'In Progress',
+            addedAt: wo.created_at,
             assignedTo: 'Production Lead',
             link: `/production/${wo.id}`,
           }
         })
         const confirmedRows: DashboardRecord[] = confirmed.items.map((record) => ({
           id: `confirmed-${record.id}`,
-          code: record.job_card_no?.trim() || '—',
+          code: record.job_card_no?.trim() || (record.enquiry_id ? `ENQ-${record.enquiry_number ?? record.enquiry_id}` : '—'),
           title: record.project_name?.trim() || 'Confirmed work',
           clientName: record.client_name?.trim(),
-          subtitle: record.confirmed_quotation_no ? `Quote: ${record.confirmed_quotation_no}` : undefined,
+          subtitle: [
+            record.confirmed_quotation_no?.trim() && `Quote: ${record.confirmed_quotation_no.trim()}`,
+            record.remarks?.trim(),
+          ].filter(Boolean).join(' · '),
           status: record.status_group,
           sourceStatus: record.production_status?.trim(),
-          date: record.job_card_date || record.source_created_at?.slice(0, 10),
+          date: record.record_date || record.job_card_date || record.source_created_at?.slice(0, 10),
+          addedAt: record.added_at,
+          schedulerLink: record.enquiry_id
+            ? new URL(
+              `/enquiries?enquiry=${encodeURIComponent(record.enquiry_id)}`,
+              import.meta.env.VITE_SCHEDULER_URL || `http://${window.location.hostname}:5050`,
+            ).href
+            : undefined,
         }))
         return {
           records: [...mapped, ...confirmedRows],
@@ -995,6 +1023,9 @@ export function DepartmentDashboardPage({
                       <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-24">Value</th>
                     </>
                   )}
+                  {departmentId === 'production' && (
+                    <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-44">Added to Production (IST)</th>
+                  )}
                   <th className="py-2.5 pl-3 font-semibold whitespace-nowrap w-28">Status</th>
                 </tr>
               </thead>
@@ -1002,7 +1033,7 @@ export function DepartmentDashboardPage({
                 {loadingRecords ? (
                   <tr>
                     <td
-                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' ? 5 : 4}
+                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' || departmentId === 'production' ? 5 : 4}
                       className="py-8 text-center text-xs text-muted-foreground"
                     >
                       <div className="flex items-center justify-center gap-2">
@@ -1014,7 +1045,7 @@ export function DepartmentDashboardPage({
                 ) : loadError ? (
                   <tr>
                     <td
-                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' ? 5 : 4}
+                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' || departmentId === 'production' ? 5 : 4}
                       className="py-8 text-center text-xs"
                     >
                       <div className="flex flex-col items-center gap-2 text-danger">
@@ -1033,7 +1064,7 @@ export function DepartmentDashboardPage({
                 ) : paginatedRecords.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' ? 5 : 4}
+                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' || departmentId === 'production' ? 5 : 4}
                       className="py-8 text-center text-xs text-muted-foreground"
                     >
                       No records found
@@ -1047,6 +1078,10 @@ export function DepartmentDashboardPage({
                       <td className="py-2.5 pr-3 font-mono font-bold whitespace-nowrap">
                         {rec.link ? (
                           <Link to={rec.link} className="text-primary hover:underline">{rec.code}</Link>
+                        ) : rec.schedulerLink ? (
+                          <a href={rec.schedulerLink} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline" aria-label={`Open ${rec.code} in Designer Scheduler`}>
+                            {rec.code} <ArrowUpRight className="inline size-3" aria-hidden="true" />
+                          </a>
                         ) : rec.code}
                       </td>
                       {departmentId === 'quotations' && (
@@ -1084,6 +1119,11 @@ export function DepartmentDashboardPage({
                           <td className="py-2.5 px-3 font-mono text-muted-foreground whitespace-nowrap">{rec.date || '—'}</td>
                           <td className="py-2.5 px-3 font-mono font-medium text-foreground whitespace-nowrap">{rec.designValue || '—'}</td>
                         </>
+                      )}
+                      {departmentId === 'production' && (
+                        <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap">
+                          {rec.addedAt ? <time dateTime={rec.addedAt}>{productionAddedTime.format(new Date(rec.addedAt))}</time> : 'Not recorded'}
+                        </td>
                       )}
                       <td className="py-2.5 pl-3 whitespace-nowrap" title={rec.sourceStatus}>
                         <StatusBadge department={departmentId} status={rec.status} />

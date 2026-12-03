@@ -5,36 +5,32 @@ import { PageContainer, PageHeader } from '../../../components/shared/PageHeader
 import { Card } from '../../../components/ui/Card'
 import { Button } from '../../../components/ui/Button'
 import { StatusBadge } from '../../../components/shared/StatusBadge'
-import { accountsApi, apiFetch, type AccountsRecord } from '../../../lib/api'
+import { accountsApi, type AccountsRecord, type SchedulerLedger, type SchedulerLedgerEntry } from '../../../lib/api'
 import { getCachedData, invalidateCache, setCachedData } from '../../../lib/cache'
+import { SchedulerLedgerTable } from './SchedulerLedgerTable'
 
-interface AccountsSummary {
-  total_accounts_records: number
-  invoices_pending: number
-  invoices_generated: number
-  payments_pending: number
-  partially_paid: number
-  fully_paid: number
-  closed_records: number
-  overdue_payments: number
-  total_invoiced: number | string
-  total_received: number | string
-  outstanding_balance: number | string
-  collection_rate: number
+function outstanding(rows: SchedulerLedgerEntry[]) {
+  const amount = rows.reduce((total, row) => total + (Number(row.amount) || 0), 0)
+  const paid = rows.reduce((total, row) => total + (Number(row.paid) || 0), 0)
+  return Math.max(0, amount - paid)
 }
 
+const financeAmount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 })
+
 export function AccountsListPage() {
+  const [view, setView] = useState<'invoices' | SchedulerLedger>('invoices')
+  const [schedulerRefresh, setSchedulerRefresh] = useState(0)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const cacheKey = `list:accounts:${statusFilter}`
   const [items, setItems] = useState<AccountsRecord[]>(() => getCachedData<AccountsRecord[]>(cacheKey) || [])
-  const [summary, setSummary] = useState<AccountsSummary | null>(() => getCachedData<AccountsSummary>('summary:accounts'))
+  const [summary, setSummary] = useState<{ payables: number; receivables: number; purchases: number; confirmed: number } | null>(null)
+  const [summaryError, setSummaryError] = useState(false)
   const [loading, setLoading] = useState(() => !getCachedData(cacheKey))
 
   const load = async (force = false) => {
     if (force) {
       invalidateCache('list:accounts:')
-      invalidateCache('summary:accounts')
     }
     const cached = !force && !search ? getCachedData<AccountsRecord[]>(cacheKey) : null
     if (cached) {
@@ -44,77 +40,100 @@ export function AccountsListPage() {
       setLoading(true)
     }
     try {
-      const [res, sumRes] = await Promise.all([
-        accountsApi.list({ page_size: 2000, status: statusFilter, search: search || undefined, compact: true }),
-        apiFetch<AccountsSummary>('/api/accounts/summary').catch(() => null),
-      ])
+      const res = await accountsApi.list({ page_size: 2000, status: statusFilter, search: search || undefined, compact: true })
       setItems(res.items)
       if (!search) setCachedData(cacheKey, res.items)
-      if (sumRes) {
-        setSummary(sumRes)
-        setCachedData('summary:accounts', sumRes)
-      }
     } finally {
       setLoading(false)
     }
   }
 
   useEffect(() => {
-    load(false)
-  }, [statusFilter])
+    if (view === 'invoices') load(false)
+  }, [statusFilter, view])
+
+  useEffect(() => {
+    const request = new AbortController()
+    setSummaryError(false)
+    Promise.all([
+      accountsApi.listSchedulerLedger('purchases', request.signal),
+      accountsApi.listSchedulerLedger('work-confirmed', request.signal),
+    ]).then(([purchases, confirmed]) => {
+      if (!request.signal.aborted) {
+        setSummary({
+          payables: outstanding(purchases),
+          receivables: outstanding(confirmed),
+          purchases: purchases.length,
+          confirmed: confirmed.length,
+        })
+      }
+    }).catch(() => {
+      if (!request.signal.aborted) {
+        setSummary(null)
+        setSummaryError(true)
+      }
+    })
+    return () => request.abort()
+  }, [schedulerRefresh])
+
+  const financeCards = [
+    { label: 'Purchases', count: summary?.purchases, amountLabel: 'Pending payables', amount: summary?.payables, view: 'purchases' },
+    { label: 'Work Confirmed', count: summary?.confirmed, amountLabel: 'Balance receivables', amount: summary?.receivables, view: 'work-confirmed' },
+  ] as const
 
   return (
     <PageContainer>
       <PageHeader
         title="Accounts & Financial Tracking"
-        description="Track projects transferred from Production, invoices, partial payments, and financial closure."
+        description="Track AVORA invoices and view customer balances and vendor payments from Designer Scheduler."
         actions={
-          <Button variant="outline" size="sm" onClick={() => load(true)}>
+          <Button variant="outline" size="sm" onClick={() => {
+            if (view === 'invoices') load(true)
+            setSchedulerRefresh((value) => value + 1)
+          }}>
             <RefreshCw className="h-4 w-4 mr-1.5" />
             Refresh
           </Button>
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-6">
-        <Card className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">Total Invoiced</p>
-          <p className="mt-1.5 font-display text-2xl font-extrabold tabular-nums">
-            ₹{Number(summary?.total_invoiced || 0).toLocaleString('en-IN')}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {summary?.total_accounts_records ?? 0} accounts records
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">Total Received</p>
-          <p className="mt-1.5 font-display text-2xl font-extrabold text-emerald-500 tabular-nums">
-            ₹{Number(summary?.total_received || 0).toLocaleString('en-IN')}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {summary?.collection_rate ?? 0}% collection rate
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">Outstanding Balance</p>
-          <p className="mt-1.5 font-display text-2xl font-extrabold text-amber-500 tabular-nums">
-            ₹{Number(summary?.outstanding_balance || 0).toLocaleString('en-IN')}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {(summary?.payments_pending ?? 0) + (summary?.partially_paid ?? 0)} pending / partial
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs font-medium text-muted-foreground">Overdue Payments</p>
-          <p className="mt-1.5 font-display text-2xl font-extrabold text-rose-500 tabular-nums">
-            {summary?.overdue_payments ?? 0}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {summary?.closed_records ?? 0} closed records
-          </p>
-        </Card>
-      </div>
+      <section aria-label="Designer Scheduler finance summary" className="mb-6">
+        <h2 className="mb-2 text-xs font-medium text-muted-foreground">Designer Scheduler finance</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {financeCards.map((card) => (
+            <Card key={card.view} className={view === card.view ? 'ring-1 ring-primary' : undefined}>
+              <button
+                type="button"
+                aria-pressed={view === card.view}
+                className="flex w-full flex-wrap items-start justify-between gap-4 rounded-[inherit] p-4 text-left hover:bg-muted/30"
+                onClick={() => setView(card.view)}
+              >
+                <span>
+                  <span className="block text-xs font-medium text-muted-foreground">{card.label}</span>
+                  <span className="mt-1.5 block font-display text-2xl font-extrabold tabular-nums">{card.count ?? '—'}</span>
+                </span>
+                <span className="text-right">
+                  <span className="block text-xs font-medium text-muted-foreground">{card.amountLabel}</span>
+                  <span className="mt-1.5 block font-display text-2xl font-extrabold tabular-nums">
+                    {card.amount === undefined ? '—' : financeAmount.format(card.amount)}
+                  </span>
+                </span>
+              </button>
+            </Card>
+          ))}
+        </div>
+        {summaryError && <p role="alert" className="mt-2 text-sm text-rose-500">Could not load Scheduler finance totals. Use Refresh to try again.</p>}
+      </section>
 
+      {view !== 'invoices' ? (
+        <>
+          <Button className="mb-4" size="sm" variant="outline" onClick={() => setView('invoices')}>
+            Back to AVORA Invoices
+          </Button>
+          <SchedulerLedgerTable key={view} ledger={view} refresh={schedulerRefresh} />
+        </>
+      ) : (
+      <>
       <Card className="p-4 mb-6">
         <div className="flex flex-wrap gap-3 items-center justify-between">
           <div className="relative flex-1 min-w-[240px]">
@@ -186,6 +205,8 @@ export function AccountsListPage() {
           </div>
         )}
       </Card>
+      </>
+      )}
     </PageContainer>
   )
 }

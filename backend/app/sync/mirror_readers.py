@@ -12,7 +12,7 @@ from app.models.sync_mirrors import (
     SyncStaffDirectory,
     SyncWorkConfirmed,
 )
-from app.sync.source_readers import original_staff_names, read_original_rows, uses_original_databases
+from app.sync.source_readers import original_staff_names, read_original_production, read_original_rows, uses_original_databases
 from app.schemas.design import DesignRead
 from app.schemas.enquiry import EnquiryRead
 from app.schemas.feedback import FeedbackRead
@@ -377,22 +377,16 @@ def get_sync_production_counts(
     db: Session, date_from: date | None = None, date_to: date | None = None
 ) -> dict[str, int]:
     if uses_original_databases(db):
-        rows = read_original_rows(db, SyncWorkConfirmed, date_from, date_to)
+        statuses = [row["production_status"] for row in read_original_production(date_from, date_to)]
     else:
         q = db.query(SyncWorkConfirmed).filter(SyncWorkConfirmed.is_deleted.is_(False))
         if date_from:
             q = q.filter(func.coalesce(SyncWorkConfirmed.job_card_date, func.date(SyncWorkConfirmed.last_synced_at)) >= date_from)
         if date_to:
             q = q.filter(func.coalesce(SyncWorkConfirmed.job_card_date, func.date(SyncWorkConfirmed.last_synced_at)) <= date_to)
-        rows = q.all()
-    active = 0
-    completed = 0
-    for r in rows:
-        if map_sync_production_status(r.production_status) == "completed":
-            completed += 1
-        else:
-            active += 1
-    return {"total": len(rows), "active": active, "completed": completed}
+        statuses = [row.production_status for row in q.all()]
+    completed = sum(map_sync_production_status(value) == "completed" for value in statuses)
+    return {"total": len(statuses), "active": len(statuses) - completed, "completed": completed}
 
 
 def get_sync_complaint_counts(
