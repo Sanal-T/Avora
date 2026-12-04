@@ -1,0 +1,74 @@
+x-avora: &avora
+  build: ../../backend
+  env_file: .env.avora
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-bookworm
+    env_file: .env.postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=80"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  avora:
+    <<: *avora
+    volumes:
+      - ./data/avora:/app/uploads
+
+  dashboard:
+    build:
+      context: ../..
+      dockerfile: deploy/hetzner/Dockerfile.dashboard
+      args:
+        VITE_SCHEDULER_URL: ${SCHEDULER_URL:-http://localhost:5050}
+    ports:
+      - "127.0.0.1:5173:80"
+    restart: unless-stopped
+
+  sync:
+    <<: *avora
+    profiles: ["sync"]
+    env_file: [.env.avora, .env.sync]
+    command: ["python", "run_sync_worker.py", "poll"]
+
+  scheduler:
+    build:
+      context: ../../../Designers Task Scheduler
+      dockerfile: ../AVORA/deploy/hetzner/Dockerfile.scheduler
+    env_file: .env.scheduler
+    volumes:
+      - ./data/scheduler:/app/server/uploads
+      - ./data/scheduler-whatsapp:/app/server/whatsapp_auth
+    ports:
+      - "127.0.0.1:5050:5050"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  quotation:
+    build:
+      context: ../../../Quotation System
+      dockerfile: ../AVORA/deploy/hetzner/Dockerfile.quotation
+    env_file: .env.quotation
+    volumes:
+      - ./data/quotation:/app/server/uploads
+    ports:
+      - "127.0.0.1:7000:7000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:

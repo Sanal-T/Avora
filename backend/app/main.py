@@ -70,7 +70,8 @@ async def _google_feedback_loop() -> None:
 async def lifespan(_app: FastAPI):
     tasks = []
     if settings.app_env.lower() != "test":
-        tasks.append(asyncio.create_task(_reminder_scheduler_loop()))
+        if settings.enable_background_reminders:
+            tasks.append(asyncio.create_task(_reminder_scheduler_loop()))
         if settings.google_feedback_credentials_file:
             tasks.append(asyncio.create_task(_google_feedback_loop()))
     try:

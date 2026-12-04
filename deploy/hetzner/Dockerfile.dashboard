@@ -1,0 +1,12 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY index.html vite.config.ts tsconfig*.json ./
+COPY src ./src
+ARG VITE_SCHEDULER_URL
+RUN npm run build
+
+FROM caddy:2-alpine
+COPY deploy/hetzner/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/dist /srv

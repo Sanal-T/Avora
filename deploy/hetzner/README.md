@@ -1,0 +1,35 @@
+# Hetzner staging
+
+Place the three source folders next to each other with their current names: `AVORA`, `Designers Task Scheduler`, and `Quotation System`. Use the current working copies, including the sync migrations and Scheduler link changes. Exclude `.env` files, local databases, uploads, WhatsApp sessions, and dependency caches from source transfers. Transfer database dumps and upload backups separately over SSH.
+
+## Private deployment
+
+Use Ubuntu with Docker and the Compose plugin. Run commands from `AVORA/deploy/hetzner`. Build images one at a time on the 4 GB server, or build them on another Linux machine. Keep staging bound to loopback. Use an SSH tunnel for review:
+
+```sh
+ssh -L 5173:127.0.0.1:5173 -L 5050:127.0.0.1:5050 -L 7000:127.0.0.1:7000 <ssh-user>@<server>
+```
+
+Create private environment files there with permissions `0600`. Use unique secrets and URL encode passwords in database URLs.
+
+| File | Variables |
+| --- | --- |
+| `.env.postgres` | `POSTGRES_USER=postgres`, `POSTGRES_PASSWORD` |
+| `.env.avora` | `APP_ENV=production`, `DATABASE_URL` for `avora`, `SCHEDULER_SYNC_DATABASE_URL` for `designers_task_scheduler`, `QUOTATIONS_SYNC_DATABASE_URL` for `quotations_software`, `SECRET_KEY`, `ADMIN_PASSWORD`, `CORS_ORIGINS=http://localhost:5173`, `ENABLE_BACKGROUND_REMINDERS=false` |
+| `.env.scheduler` | `DATABASE_URL` for `designers_task_scheduler`, `SCHEDULER_BACKGROUND_JOBS=false` |
+| `.env.quotation` | `PGHOST=postgres`, `PGPORT=5432`, `PGUSER`, `PGPASSWORD`, `PGDATABASE=quotations_software`, `TALLY_AUTO_SYNC_ENABLED=false` |
+| `.env.sync` | Override the two source URLs with worker credentials that can acknowledge events in the outbox. |
+
+Use `postgres` as the database hostname inside Compose. Use separate PostgreSQL login roles for each owning app and separate reader and worker roles for AVORA's two sources. Give the reader SELECT on the tables used by AVORA. Give the worker the source SELECT access it needs and UPDATE on `sync_outbox_events` for acknowledgements. Keep the cluster administrator credentials out of all application files.
+
+1. Run `docker compose up -d postgres`. Create the three databases and roles, with each database owned by its app role. Keep PostgreSQL internal to Compose.
+2. Restore each custom archive into the matching database with `pg_restore --exit-on-error --single-transaction --no-owner --no-privileges --role=<app-role>`. Connect as the cluster administrator for the restore. Preserve the restored tables, sequences, triggers, outboxes and migration history. Apply source SQL migrations only when missing.
+3. Copy the backed-up server uploads to `data/avora`, `data/scheduler` and `data/quotation`. On the restored AVORA database, update any Windows absolute paths in the attachment table to the matching files under `/app/uploads`, and verify the files exist. Start with an empty `data/scheduler-whatsapp` for staging.
+4. Build the application images. Run `docker compose run --rm avora alembic upgrade head`, then `docker compose up -d avora dashboard scheduler quotation`. Check the three apps over the SSH tunnel. Keep Google feedback credentials unset.
+5. Run one sync cycle against staging with `docker compose --profile sync run --rm sync python run_sync_worker.py once`. Confirm the source event and AVORA mirror for each app. Then enable the worker with `docker compose --profile sync up -d sync`.
+
+Before staff cutover, confirm Production and Completed status changes appear in AVORA, reconciled Accounts totals match, a saved quotation revision appears, and attachments open. Check CPU, RAM and response times while all apps are running. Put production routes behind HTTPS and company access controls before opening any listener beyond loopback. Build the AVORA dashboard with the production `SCHEDULER_URL`, and update AVORA's production CORS setting. Run the final database and upload copy during a coordinated write freeze.
+
+## Backups
+
+Run `bash backup.sh /var/backups/interext` from a scheduled server job. Each completed folder contains three database dumps, PostgreSQL role definitions without passwords, an archive of the three upload directories, and checksums. Copy completed folders over SSH to the office PC and keep the private environment files in a separate encrypted backup. Check the hashes and rehearse a restore before relying on the schedule. The script does not delete old backups, so set retention once the office copy is confirmed.

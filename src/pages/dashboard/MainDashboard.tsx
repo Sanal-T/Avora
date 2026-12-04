@@ -1,5 +1,4 @@
 import { useMemo, useState, memo } from 'react'
-import { OperationalRegisters } from './OperationalRegisters'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTheme } from '../../lib/hooks'
 import {
@@ -330,8 +329,6 @@ export const MainDashboard = memo(function MainDashboard({
           })}
         </div>
       </section>
-
-      <OperationalRegisters key={rangeId} rangeId={rangeId} snapshot={overview.snapshot} />
 
       {/* Operational Feeds: Pending Urgencies & Recent Activity Stream */}
       <div className="grid gap-6 lg:grid-cols-2">

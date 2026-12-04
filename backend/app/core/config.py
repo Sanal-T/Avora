@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     admin_password: str = "Admin@123456"
     sentry_dsn: str | None = None
     error_webhook_url: str | None = None
+    enable_background_reminders: bool = True
     google_feedback_form_id: str = "1JVayTmV63LreLHXcUBvFOvrWrXpBdY7mnWCOo7TjYfU"
     google_feedback_credentials_file: Path | None = None
 

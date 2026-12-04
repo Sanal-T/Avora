@@ -1,0 +1,18 @@
+FROM node:24-bookworm-slim AS frontend
+WORKDIR /app/client
+COPY client/package.json client/package-lock.json ./
+RUN npm ci
+COPY client/index.html client/*.config.* ./
+COPY client/src ./src
+COPY client/public ./public
+RUN npm run build
+
+FROM node:24-bookworm-slim
+WORKDIR /app/server
+COPY server/package.json server/package-lock.json ./
+RUN npm ci --omit=dev
+COPY server ./
+COPY client/public /app/client/public
+COPY --from=frontend /app/client/dist /app/client/dist
+ENV NODE_ENV=production PORT=7000
+CMD ["node", "server.js"]
