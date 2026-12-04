@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!requirements.txt
+!alembic.ini
+!alembic
+!alembic/**
+!app
+!app/**
+!run_sync_worker.py
+**/__pycache__
