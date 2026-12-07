@@ -225,7 +225,8 @@ export function FeedbackDetailPage() {
   const isAwaiting = (feedback.status || '').toLowerCase().includes('await')
   const isClosed = (feedback.status || '').toLowerCase().includes('clos')
   const imageAttachments = attachments.filter(isImageAttachment)
-  const documentAttachments = attachments.filter((att) => !isImageAttachment(att))
+  const videoAttachments = attachments.filter((att) => att.mime_type.startsWith('video/'))
+  const documentAttachments = attachments.filter((att) => !isImageAttachment(att) && !att.mime_type.startsWith('video/'))
 
   return (
     <PageContainer>
@@ -462,6 +463,23 @@ export function FeedbackDetailPage() {
                   </div>
                 )}
 
+                {videoAttachments.map((att) => {
+                  const videoUrl = attachmentUrls[att.id]
+                  return (
+                    <div key={att.id} className="space-y-2 rounded-xl border border-border p-3">
+                      <p className="text-xs font-medium">{att.file_name}</p>
+                      {videoUrl ? (
+                        <>
+                          <video src={videoUrl} controls playsInline preload="metadata" className="max-h-96 w-full rounded bg-black" />
+                          <a href={videoUrl} download={att.file_name} className="inline-flex gap-1 text-xs text-primary hover:underline">
+                            <Download className="size-3.5" />
+                            Download video
+                          </a>
+                        </>
+                      ) : <p className="text-xs text-muted-foreground">Video unavailable.</p>}
+                    </div>
+                  )
+                })}
                 {documentAttachments.length > 0 && (
                   <div className="divide-y divide-border rounded-xl border border-border">
                     {documentAttachments.map((att) => {

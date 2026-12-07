@@ -1011,6 +1011,7 @@ export const quotationApi = {
 // ----------------------------------------------------
 export interface Feedback {
   id: string
+  source_system?: string | null
   customer_id: string
   customer_name?: string | null
   customer_company?: string | null

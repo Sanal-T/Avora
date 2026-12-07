@@ -32,7 +32,7 @@ def _to_feedback_read(fb: Feedback) -> FeedbackRead:
         customer_name=fb.customer.name if fb.customer else fb.submitted_customer_name,
         customer_company=fb.customer.company_name if fb.customer else None,
         work_order_number=fb.work_order.work_order_number if fb.work_order else fb.submitted_job_card,
-        source_system="google_forms" if fb.google_response_key else None,
+        source_system="video_feedback" if fb.video_submission_id else "google_forms" if fb.google_response_key else None,
     )
 
 

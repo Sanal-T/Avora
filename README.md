@@ -144,3 +144,21 @@ Both the backend and frontend are pre-wired for instant developer error alerting
 - [Operational Setup & Migrations Guide](docs/implementation/operational-setup-guide.md)
 - [Dashboard Architecture Plan](docs/architecture/dashboard-architecture.md)
 - [Decision Log](docs/decisions/README.md)
+
+## 8. Local video feedback pilot
+
+Apply `alembic upgrade head` from `backend`, then start the separate listener from the same directory:
+
+```powershell
+python -m uvicorn app.video_feedback:app --host 127.0.0.1 --port 8011 --no-proxy-headers
+```
+
+In another terminal, start the temporary tunnel with Cloudflare's `cloudflared` executable:
+
+```powershell
+cloudflared tunnel --url http://127.0.0.1:8011 --protocol http2 --no-autoupdate
+```
+
+Share the printed HTTPS URL in WhatsApp. It changes whenever the tunnel restarts. Keep the office machine and both processes running while collecting feedback. Use only port 8011 as the tunnel origin.
+
+AVORA stores feedback records in local PostgreSQL and clips under `backend/uploads/feedback`. Back up both. To review a submission, open its record in AVORA Feedback.

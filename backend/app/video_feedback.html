@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video feedback | AVORA</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f7f5f0; color: #24211e; font: 1rem/1.45 system-ui, sans-serif }
+    main { max-width: 34rem; margin: auto; padding: 2rem 1.25rem }
+    h1 { margin: 0.35rem 0 }
+    form { display: grid; gap: 1rem; margin-top: 1.5rem }
+    label { display: grid; gap: 0.3rem; font-weight: 600 }
+    input, select, button { min-height: 2.8rem; border: 1px solid #80786e; border-radius: 0.45rem; background: white; color: inherit; padding: 0.55rem 0.75rem; font: inherit }
+    button { cursor: pointer; font-weight: 600 }
+    button[type=submit] { background: #29211a; color: #fff; border-color: #29211a }
+    button:disabled { opacity: 0.55; cursor: default }
+    video { display: block; width: 100%; max-height: 18rem; border-radius: 0.45rem; background: #171411 }
+    .actions { display: flex; gap: 0.6rem; flex-wrap: wrap }
+    #error { color: #922c15 }
+    [hidden] { display: none !important }
+  </style>
+</head>
+<body>
+  <main>
+    <strong>AVORA</strong>
+    <h1>Share video feedback</h1>
+    <p>Tell us what went well and what we could improve. Aim for 30 seconds.</p>
+    <form id="feedback">
+      <label>Your name <input name="name" autocomplete="name" required maxlength="150"></label>
+      <label>Division
+        <select name="division" required>
+          <option value="">Select a division</option>
+          <option>Interior</option><option>Exterior</option><option>Signage</option>
+        </select>
+      </label>
+      <label>Job card number (optional) <input name="job_card" maxlength="100"></label>
+      <input id="camera" type="file" accept="video/*" capture="user" hidden>
+      <input id="library" type="file" accept="video/*" hidden>
+      <div class="actions">
+        <button id="record" type="button">Record video</button>
+        <button id="choose" type="button">Upload a video</button>
+      </div>
+      <video id="preview" controls playsinline hidden></video>
+      <p>Up to 50 MB. Your video goes to the AVORA team when you submit.</p>
+      <button id="submit" type="submit" disabled>Submit feedback</button>
+    </form>
+    <p id="status" role="status"></p>
+    <p id="error" role="alert"></p>
+  </main>
+  <script>
+    const form = document.querySelector('#feedback')
+    const camera = document.querySelector('#camera')
+    const library = document.querySelector('#library')
+    const record = document.querySelector('#record')
+    const choose = document.querySelector('#choose')
+    const submit = document.querySelector('#submit')
+    const preview = document.querySelector('#preview')
+    const status = document.querySelector('#status')
+    const error = document.querySelector('#error')
+    let clip, submissionId, previewUrl
+
+    record.addEventListener('click', () => camera.click())
+    choose.addEventListener('click', () => library.click())
+    for (const picker of [camera, library]) {
+      picker.addEventListener('change', () => {
+        const file = picker.files[0]
+        picker.value = ''
+        if (!file) return
+        error.textContent = ''
+        status.textContent = ''
+        if (previewUrl) URL.revokeObjectURL(previewUrl)
+        preview.removeAttribute('src')
+        preview.hidden = true
+        clip = undefined
+        submit.disabled = true
+        if (file.size > 50 * 1024 * 1024 || !file.size) {
+          error.textContent = 'Choose a video up to 50 MB.'
+          return
+        }
+        clip = file
+        submissionId = crypto.randomUUID()
+        previewUrl = URL.createObjectURL(file)
+        preview.src = previewUrl
+        preview.hidden = false
+        submit.disabled = false
+        record.textContent = 'Retake video'
+      })
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault()
+      if (!clip || submit.disabled) return
+      submit.disabled = record.disabled = choose.disabled = true
+      error.textContent = ''
+      status.textContent = 'Uploading your video…'
+      const data = new FormData(form)
+      data.set('submission_id', submissionId)
+      data.set('video', clip)
+      try {
+        const response = await fetch('/api/public/video-feedback', { method: 'POST', body: data })
+        if (!response.ok) {
+          const body = await response.json().catch(() => null)
+          throw new Error(body?.detail || 'Could not upload the video. Please retry.')
+        }
+        form.hidden = true
+        URL.revokeObjectURL(previewUrl)
+        status.textContent = 'Thank you. AVORA received your feedback.'
+      } catch (err) {
+        status.textContent = ''
+        error.textContent = err.message || 'Could not upload the video. Please retry.'
+        submit.disabled = record.disabled = choose.disabled = false
+      }
+    })
+  </script>
+</body>
+</html>

@@ -705,11 +705,11 @@ export function DepartmentDashboardPage({
           <div>
             <h3 className="text-sm font-semibold text-foreground">
               {feedbackTab === 'all'
-                ? 'All Feedback (Google Form Responses)'
-                : `${feedbackTab} Feedback (Google Form Responses)`}
+                ? 'All Feedback'
+                : `${feedbackTab} Feedback`}
             </h3>
             <p className="text-xs text-muted-foreground">
-              Customer satisfaction ratings, service &amp; product quality responses, and uploaded images.
+              Customer ratings, written responses, and video feedback.
             </p>
           </div>
           <div className="overflow-x-auto">
@@ -723,7 +723,7 @@ export function DepartmentDashboardPage({
                   <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Rating</th>
                   <th className="py-2.5 px-3 font-semibold">Service &amp; Product Quality</th>
                   <th className="py-2.5 px-3 font-semibold">Suggestions / Complaints</th>
-                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Images</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Attachments</th>
                   <th className="py-2.5 pl-3 font-semibold whitespace-nowrap">Status</th>
                 </tr>
               </thead>
@@ -752,6 +752,8 @@ export function DepartmentDashboardPage({
                           <Link to={`/feedback/${f.id}`} className="text-primary hover:underline">
                             {f.customer_company || f.customer_name || 'Client'}
                           </Link>
+                          {f.source_system === 'video_feedback' && <p className="text-muted-foreground">Video feedback</p>}
+                          {f.source_system === 'google_forms' && <p className="text-muted-foreground">Google Form</p>}
                         </td>
                         {feedbackTab === 'all' && (
                           <td className="py-2.5 px-3 whitespace-nowrap align-top">

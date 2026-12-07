@@ -30,6 +30,7 @@ class Feedback(Base, TimestampMixin, SoftDeleteMixin):
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     customer_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("customers.id", ondelete="RESTRICT"), nullable=True, index=True)
     google_response_key: Mapped[str | None] = mapped_column(Text, unique=True)
+    video_submission_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), unique=True)
     submitted_customer_name: Mapped[str | None] = mapped_column(Text)
     submitted_job_card: Mapped[str | None] = mapped_column(Text)
     work_order_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("work_orders.id", ondelete="SET NULL"), nullable=True, index=True)
