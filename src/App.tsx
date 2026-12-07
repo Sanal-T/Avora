@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { AppShell } from './components/layout/AppShell'
+import { AvoraIntro } from './components/layout/AvoraIntro'
 import { MainDashboard } from './pages/dashboard/MainDashboard'
 import { InProgressPage } from './pages/dashboard/InProgressPage'
 import { DepartmentDashboardPage } from './pages/departments/DepartmentDashboardPage'
@@ -40,6 +41,7 @@ function AppShellInner({
   setRangeId,
   overview,
   refresh,
+  replayIntro,
   setEnquiryModalOpen,
   setDesignModalOpen,
   setWorkOrderModalOpen,
@@ -48,6 +50,7 @@ function AppShellInner({
   setRangeId: (r: RangeKey) => void
   overview: DashboardOverviewResponse & { loading?: boolean; error?: boolean }
   refresh: (force?: boolean) => void
+  replayIntro: () => void
   setEnquiryModalOpen: (open: boolean) => void
   setDesignModalOpen: (open: boolean) => void
   setWorkOrderModalOpen: (open: boolean) => void
@@ -58,7 +61,10 @@ function AppShellInner({
     <AppShell
       rangeId={rangeId}
       onRangeChange={setRangeId}
-      onRefresh={() => refresh(true)}
+      onRefresh={() => {
+        replayIntro()
+        refresh(true)
+      }}
       onOpenCreateModal={(type) => {
         if (type === 'enquiry') setEnquiryModalOpen(true)
         else if (type === 'design') setDesignModalOpen(true)
@@ -175,6 +181,11 @@ function AppShellInner({
 }
 
 export default function App() {
+  const [introVisible, setIntroVisible] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const finishIntro = useCallback(() => setIntroVisible(false), [])
+  const replayIntro = () => {
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setIntroVisible(true)
+  }
   const [rangeId, setRangeId] = useState<RangeKey>('all')
   const [overview, setOverview] = useState<DashboardOverviewResponse & { loading?: boolean; error?: boolean }>({
     source: 'database',
@@ -241,45 +252,49 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <Suspense fallback={<div className="p-8 text-center text-xs text-muted-foreground">Loading…</div>}>
-        <Routes>
-          {/* Auth standalone screen */}
-          <Route path="/login" element={<LoginPage />} />
+      {introVisible && <AvoraIntro onFinish={finishIntro} />}
+      <div inert={introVisible}>
+        <Suspense fallback={<div className="p-8 text-center text-xs text-muted-foreground">Loading…</div>}>
+          <Routes>
+            {/* Auth standalone screen */}
+            <Route path="/login" element={<LoginPage />} />
 
-        {/* Application Shell Routes */}
-        <Route
-          path="*"
-          element={
-            <AppShellInner
-              rangeId={rangeId}
-              setRangeId={setRangeId}
-              overview={overview}
-              refresh={refresh}
-              setEnquiryModalOpen={setEnquiryModalOpen}
-              setDesignModalOpen={setDesignModalOpen}
-              setWorkOrderModalOpen={setWorkOrderModalOpen}
+            {/* Application Shell Routes */}
+            <Route
+              path="*"
+              element={
+                <AppShellInner
+                  rangeId={rangeId}
+                  setRangeId={setRangeId}
+                  overview={overview}
+                  refresh={refresh}
+                  replayIntro={replayIntro}
+                  setEnquiryModalOpen={setEnquiryModalOpen}
+                  setDesignModalOpen={setDesignModalOpen}
+                  setWorkOrderModalOpen={setWorkOrderModalOpen}
+                />
+              }
             />
-          }
-        />
-      </Routes>
-      </Suspense>
+          </Routes>
+        </Suspense>
 
-      {/* Global Modals */}
-      <EnquiryFormModal
-        open={enquiryModalOpen}
-        onClose={() => setEnquiryModalOpen(false)}
-        onCreateSuccess={() => refresh()}
-      />
-      <DesignFormModal
-        open={designModalOpen}
-        onClose={() => setDesignModalOpen(false)}
-        onCreateSuccess={() => refresh()}
-      />
-      <WorkOrderFormModal
-        open={workOrderModalOpen}
-        onClose={() => setWorkOrderModalOpen(false)}
-        onCreateSuccess={() => refresh()}
-      />
+        {/* Global Modals */}
+        <EnquiryFormModal
+          open={enquiryModalOpen}
+          onClose={() => setEnquiryModalOpen(false)}
+          onCreateSuccess={() => refresh()}
+        />
+        <DesignFormModal
+          open={designModalOpen}
+          onClose={() => setDesignModalOpen(false)}
+          onCreateSuccess={() => refresh()}
+        />
+        <WorkOrderFormModal
+          open={workOrderModalOpen}
+          onClose={() => setWorkOrderModalOpen(false)}
+          onCreateSuccess={() => refresh()}
+        />
+      </div>
     </BrowserRouter>
   )
 }
