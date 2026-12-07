@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 
 const countDuration = 900
-const introDuration = 1250
+const slideDelay = 120
+const slideDuration = 420
 
 export function AvoraIntro({ onFinish }: { onFinish: () => void }) {
   const [progress, setProgress] = useState(0)
@@ -9,22 +10,34 @@ export function AvoraIntro({ onFinish }: { onFinish: () => void }) {
   useEffect(() => {
     const start = performance.now()
     let frame: number
+    let finishTimer: number | undefined
     const tick = (now: number) => {
       const elapsed = now - start
       const fraction = Math.min(1, Math.max(0, elapsed / countDuration))
       setProgress(Math.floor(100 * fraction * (2 - fraction)))
-      if (elapsed >= introDuration) onFinish()
-      else frame = requestAnimationFrame(tick)
+      if (fraction === 1) {
+        finishTimer = window.setTimeout(onFinish, slideDelay + slideDuration + 60)
+      } else {
+        frame = requestAnimationFrame(tick)
+      }
     }
     frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(finishTimer)
+    }
   }, [onFinish])
 
   return (
     <div
       role="status"
       aria-label="Opening AVORA"
-      className={`fixed inset-0 z-[100] grid place-items-center bg-sidebar px-6 text-sidebar-foreground transition-opacity delay-150 duration-200 ${progress === 100 ? 'opacity-0' : 'opacity-100'}`}
+      className="fixed inset-0 z-[100] grid place-items-center bg-sidebar px-6 text-sidebar-foreground transition-transform ease-in-out"
+      style={{
+        transform: progress === 100 ? 'translateY(-100%)' : 'translateY(0)',
+        transitionDelay: `${slideDelay}ms`,
+        transitionDuration: `${slideDuration}ms`,
+      }}
     >
       <div aria-hidden="true" className="w-full max-w-72">
         <div className="mb-5 flex items-center gap-3">

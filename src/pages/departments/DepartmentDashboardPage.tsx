@@ -28,6 +28,8 @@ import {
   productionApi,
   feedbackApi,
   filesApi,
+  type ConfirmedProductionRecord,
+  type Quotation,
 } from '../../lib/api'
 import { getCachedData, invalidateCache, setCachedData } from '../../lib/cache'
 
@@ -78,7 +80,7 @@ function normalizeFilterKey(label: string): string {
 
 interface CachedDepartmentRecords {
   records: DashboardRecord[]
-  rawQuotations?: any[]
+  rawQuotations?: Quotation[]
   rawFeedback?: any[]
   feedbackFiles?: Record<string, { id: string; file_name: string }[]>
   rawProduction?: any[]
@@ -116,8 +118,12 @@ export function DepartmentDashboardPage({
   } | null>(initialSummary)
 
   const [records, setRecords] = useState<DashboardRecord[]>(initialRecords?.records || [])
-  const [rawQuotations, setRawQuotations] = useState<any[]>(initialRecords?.rawQuotations || [])
+  const [rawQuotations, setRawQuotations] = useState<Quotation[]>(initialRecords?.rawQuotations || [])
   const [quotationTab, setQuotationTab] = useState<'overview' | 'follow_up' | 'sent_to_production'>('overview')
+  const [productionEnquiries, setProductionEnquiries] = useState<ConfirmedProductionRecord[]>([])
+  const [loadingProductionEnquiries, setLoadingProductionEnquiries] = useState(false)
+  const [productionEnquiryError, setProductionEnquiryError] = useState(false)
+  const showSentToProduction = departmentId === 'quotations' && quotationTab === 'sent_to_production'
   const [rawFeedback, setRawFeedback] = useState<any[]>(initialRecords?.rawFeedback || [])
   const [feedbackTab, setFeedbackTab] = useState<'all' | 'Interior' | 'Exterior' | 'Signage'>('Interior')
   const [feedbackFiles, setFeedbackFiles] = useState<Record<string, { id: string; file_name: string }[]>>(
@@ -128,6 +134,7 @@ export function DepartmentDashboardPage({
   const [productionTab, setProductionTab] = useState<'overview' | 'calendar'>('overview')
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date())
   const [loadingRecords, setLoadingRecords] = useState(!initialRecords)
+  const refreshingRecords = loadingRecords || (showSentToProduction && loadingProductionEnquiries)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [selectedFilter, setSelectedFilter] = useState<string>(() => searchParams.get('status') || 'all')
@@ -137,13 +144,70 @@ export function DepartmentDashboardPage({
   const handledRefreshRef = useRef(0)
 
   useEffect(() => {
-    if (departmentId !== 'production') return
+    if (departmentId !== 'production' && !showSentToProduction) return
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') setRefreshTrigger((prev) => prev + 1)
     }
     document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => document.removeEventListener('visibilitychange', refreshWhenVisible)
-  }, [departmentId])
+  }, [departmentId, showSentToProduction])
+
+  useEffect(() => {
+    if (!showSentToProduction) return
+    let active = true
+    setLoadingProductionEnquiries(true)
+    setProductionEnquiryError(false)
+    setProductionEnquiries([])
+
+    productionApi.listConfirmedWork(dateFrom, dateTo)
+      .then((items) => {
+        if (active) {
+          setProductionEnquiries(items.filter((item) =>
+            item.enquiry_id && ['production', 'under production'].includes(item.production_status?.trim().toLowerCase() || ''),
+          ))
+        }
+      })
+      .catch(() => {
+        if (active) setProductionEnquiryError(true)
+      })
+      .finally(() => {
+        if (active) setLoadingProductionEnquiries(false)
+      })
+
+    return () => { active = false }
+  }, [showSentToProduction, dateFrom, dateTo, refreshTrigger])
+
+  const sentToProductionRows = useMemo(() => {
+    if (!showSentToProduction) return []
+    const enquiryQuoteNumbers = new Set(
+      productionEnquiries.map((item) => item.confirmed_quotation_no?.trim().toLowerCase()).filter(Boolean),
+    )
+    const quotationsByNumber = new Map(rawQuotations.map((q) => [q.quotation_number.trim().toLowerCase(), q]))
+    return [
+      ...productionEnquiries.map((item) => {
+        const quotationNumber = item.confirmed_quotation_no?.trim()
+        const quote = quotationNumber ? quotationsByNumber.get(quotationNumber.toLowerCase()) : undefined
+        return {
+          id: `scheduler-${item.id}`,
+          reference: quotationNumber || `ENQ-${item.enquiry_number ?? item.enquiry_id}`,
+          customerProject: [item.client_name?.trim(), item.project_name?.trim()].filter(Boolean).join(' / ')
+            || quote?.customer_company || quote?.customer_name || '—',
+          amount: quote?.approved_value ?? item.quotation_amount ?? quote?.total_amount,
+          status: item.production_status?.trim() || 'Production',
+        }
+      }),
+      ...rawQuotations
+        .filter((q) => (q.status === 'Converted' || q.has_work_order)
+          && !enquiryQuoteNumbers.has(q.quotation_number.trim().toLowerCase()))
+        .map((q) => ({
+          id: q.id,
+          reference: q.quotation_number,
+          customerProject: q.customer_company || q.customer_name || 'Client',
+          amount: q.approved_value ?? q.total_amount,
+          status: 'converted',
+        })),
+    ]
+  }, [showSentToProduction, productionEnquiries, rawQuotations])
 
   // Load summary KPIs (SWR cached per department & range)
   useEffect(() => {
@@ -508,10 +572,10 @@ export function DepartmentDashboardPage({
               variant="outline"
               size="sm"
               onClick={() => setRefreshTrigger((prev) => prev + 1)}
-              disabled={loadingRecords}
+              disabled={refreshingRecords}
               title="Refresh database records"
             >
-              <RefreshCw className={cn('size-3.5', loadingRecords && 'animate-spin')} />
+              <RefreshCw className={cn('size-3.5', refreshingRecords && 'animate-spin')} />
               <span>Refresh</span>
             </Button>
           </div>
@@ -841,39 +905,49 @@ export function DepartmentDashboardPage({
             </table>
           </div>
         </Card>
-      ) : departmentId === 'quotations' && quotationTab === 'sent_to_production' ? (
+      ) : showSentToProduction ? (
         <Card className="p-5 space-y-4">
           <div>
             <h3 className="text-sm font-semibold text-foreground">Sent to Production</h3>
             <p className="text-xs text-muted-foreground">
-              Approved quotations converted and transferred to the Production department.
+              Enquiries in production and quotations transferred to Production.
             </p>
           </div>
+          {productionEnquiryError && (
+            <p role="alert" className="text-xs text-destructive">Could not load Scheduler production enquiries. Use Refresh to retry.</p>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border text-muted-foreground">
-                  <th className="py-2.5 pr-3 font-semibold whitespace-nowrap">Quotation</th>
+                  <th className="py-2.5 pr-3 font-semibold whitespace-nowrap">Quotation / Enquiry</th>
                   <th className="py-2.5 px-3 font-semibold">Customer / Project</th>
-                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Approved Value</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Quotation Value</th>
                   <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {rawQuotations
-                  .filter((q) => q.status === 'Converted' || q.has_work_order)
-                  .map((q) => (
-                    <tr key={q.id} className="hover:bg-muted/30">
-                      <td className="py-2.5 pr-3 font-mono font-semibold text-primary whitespace-nowrap">{q.quotation_number}</td>
-                      <td className="py-2.5 px-3">{q.customer_company || q.customer_name || 'Client'}</td>
-                      <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                        ₹{Number(q.approved_value || q.total_amount || 0).toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <StatusBadge department="quotations" status="converted" />
-                      </td>
-                    </tr>
-                  ))}
+                {sentToProductionRows.map((row) => (
+                  <tr key={row.id} className="hover:bg-muted/30">
+                    <td className="py-2.5 pr-3 font-mono font-semibold text-primary whitespace-nowrap">{row.reference}</td>
+                    <td className="py-2.5 px-3">{row.customerProject}</td>
+                    <td className="py-2.5 px-3 font-mono whitespace-nowrap">
+                      {row.amount == null || row.amount === '' ? '—' : `₹${Number(row.amount).toLocaleString('en-IN')}`}
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <StatusBadge department="quotations" status={row.status} />
+                    </td>
+                  </tr>
+                ))}
+                {!sentToProductionRows.length && (
+                  <tr>
+                    <td colSpan={4} className="py-4 text-center text-muted-foreground">
+                      {refreshingRecords ? 'Loading production records…'
+                        : loadError || productionEnquiryError ? 'Production records could not be fully loaded.'
+                        : 'No records sent to production in this date range.'}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

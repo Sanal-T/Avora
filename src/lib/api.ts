@@ -606,6 +606,7 @@ export interface ConfirmedProductionRecord {
   project_name: string | null
   client_name: string | null
   confirmed_quotation_no: string | null
+  quotation_amount: number | string | null
   production_status: string | null
   status_group: 'active' | 'completed'
   source_created_at: string | null
@@ -927,6 +928,7 @@ export interface Quotation {
   tax_amount: number | string
   total_amount: number | string
   valid_until: string | null
+  approved_value?: number | string | null
   approved_at?: string | null
   rejection_reason?: string | null
   remarks?: string | null
