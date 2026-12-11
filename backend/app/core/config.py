@@ -1,7 +1,7 @@
 import os
 from functools import lru_cache
 from pathlib import Path
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _backend_dir = Path(__file__).resolve().parent.parent.parent
@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     enable_background_reminders: bool = True
     google_feedback_form_id: str = "1JVayTmV63LreLHXcUBvFOvrWrXpBdY7mnWCOo7TjYfU"
     google_feedback_credentials_file: Path | None = None
+    video_feedback_inbox_url: str | None = None
+    video_feedback_sync_token: SecretStr | None = None
 
     model_config = SettingsConfigDict(env_file=_env_files, extra="ignore")
 

@@ -1,0 +1,19 @@
+name = "avora-feedback"
+main = "deploy/cloudflare/video-feedback.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+[[d1_databases]]
+binding = "INBOX"
+database_name = "avora-feedback"
+database_id = "3119c81a-9d0b-4168-91e2-5318756c1354"
+migrations_dir = "deploy/cloudflare/migrations"
+
+[triggers]
+crons = ["13 * * * *"]

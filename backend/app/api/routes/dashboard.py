@@ -19,8 +19,9 @@ from app.models.production import WorkOrder
 from app.models.quotation import Quotation, QuotationFollowUp, QuotationStatusHistory
 from app.api.routes.sync_mirrors import READ_ROLES
 from app.models.sync_mirrors import SyncComplaint, SyncDesignTask, SyncEnquiry, SyncQuotation
+from app.schemas.production import ProductionSummaryResponse
 from app.sync.mirror_readers import map_sync_production_status
-from app.sync.source_readers import original_activity_rows, original_staff_names, read_original_production, read_original_rows, read_scheduler_finance_totals, uses_original_databases
+from app.sync.source_readers import original_activity_rows, original_staff_names, read_original_production, read_original_rows, read_scheduler_finance_totals, uses_original_databases, uses_scheduler_workflow
 from app.services import (
     design_service,
     enquiry_service,
@@ -138,18 +139,34 @@ def _build_quotations_summary(db: Session, date_from: date | None = None, date_t
 
 
 def _build_production_summary(db: Session, date_from: date | None = None, date_to: date | None = None) -> tuple[DepartmentSummary, Any]:
-    prod_summary = production_service.get_production_summary(db, date_from=date_from, date_to=date_to)
+    workflow = uses_scheduler_workflow(db)
+    if workflow:
+        rows = read_original_production(date_from, date_to, workflow_only=True)
+        completed = sum(map_sync_production_status(row["production_status"]) == "completed" for row in rows)
+        prod_summary = ProductionSummaryResponse(
+            total_work_orders=len(rows),
+            active_work_orders=len(rows) - completed,
+            completed_work_orders=completed,
+            delayed_work_orders=0,
+            on_time_completion_rate=0.0,
+        )
+    else:
+        prod_summary = production_service.get_production_summary(db, date_from=date_from, date_to=date_to)
     card = DepartmentSummary(
         id="production",
         name="Production",
         primary_value=str(prod_summary.total_work_orders),
-        primary_label="Work orders",
+        primary_label="Production enquiries" if workflow else "Work orders",
         metrics=[
             Metric(label="Active", value=str(prod_summary.active_work_orders)),
             Metric(label="Completed", value=str(prod_summary.completed_work_orders)),
+        ] + ([] if workflow else [
             Metric(label="Delayed", value=str(prod_summary.delayed_work_orders)),
-        ],
-        trend=f"{prod_summary.delayed_work_orders} need attention" if prod_summary.delayed_work_orders > 0 else f"{prod_summary.on_time_completion_rate}% on time",
+        ]),
+        trend="From the Enquiry Register" if workflow else (
+            f"{prod_summary.delayed_work_orders} need attention" if prod_summary.delayed_work_orders > 0
+            else f"{prod_summary.on_time_completion_rate}% on time"
+        ),
     )
     return card, prod_summary
 
@@ -545,8 +562,11 @@ def get_operational_register(
 ):
     size = 20
     offset = (page - 1) * size
-    if register == "work-confirmed":
-        rows = read_original_production(date_from, date_to, offset=offset, limit=size + 1)
+    if register in {"work-confirmed", "production-enquiries"}:
+        workflow_only = register == "production-enquiries"
+        if workflow_only and not uses_scheduler_workflow(db):
+            return {"items": [], "has_more": False, "enabled": False}
+        rows = read_original_production(date_from, date_to, workflow_only=workflow_only, offset=offset, limit=size + 1)
         return {
             "items": [
                 dict(row, source_pk=row["id"], status_group=map_sync_production_status(row["production_status"]))

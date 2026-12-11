@@ -162,3 +162,16 @@ cloudflared tunnel --url http://127.0.0.1:8011 --protocol http2 --no-autoupdate
 Share the printed HTTPS URL in WhatsApp. It changes whenever the tunnel restarts. Keep the office machine and both processes running while collecting feedback. Use only port 8011 as the tunnel origin.
 
 AVORA stores feedback records in local PostgreSQL and clips under `backend/uploads/feedback`. Back up both. To review a submission, open its record in AVORA Feedback.
+
+### Fixed public video feedback link on Cloudflare Free
+
+Use a company-owned Cloudflare account on Workers Free. From the repository root, authorize Wrangler in the browser with `npx wrangler@4 login`. Register the account's `workers.dev` subdomain if prompted. Keep the same Worker name and subdomain to preserve the public URL.
+
+1. Create the database with `npx wrangler@4 d1 create avora-feedback --config wrangler.feedback.toml`. Set `database_id` in `wrangler.feedback.toml` to the returned ID.
+2. Apply the schema with `npx wrangler@4 d1 migrations apply avora-feedback --remote --config wrangler.feedback.toml`.
+3. Generate a random sync secret of at least 32 characters. Set it through `npx wrangler@4 secret put VIDEO_FEEDBACK_SYNC_TOKEN --config wrangler.feedback.toml`, then deploy with `npx wrangler@4 deploy --config wrangler.feedback.toml`. The printed HTTPS `workers.dev` URL is the customer link.
+4. Set `VIDEO_FEEDBACK_INBOX_URL` to that HTTPS origin in the office installation's `backend/.env`. Set `VIDEO_FEEDBACK_SYNC_TOKEN` there to the same secret. Restart the main Avora backend. Keep the secret out of Git and WhatsApp.
+
+The Worker stores videos in D1 in parts to stay within D1's row limit. The inbox reserves up to 256 MiB of raw upload space, and Cloudflare Free usage limits also apply. Incomplete uploads expire after 24 hours. Avora pulls completed items every minute and acknowledges each one after saving its record to local PostgreSQL and its clip to `backend/uploads/feedback`. Acknowledgment clears the hosted video and form answers and keeps the submission ID to prevent duplicates. Cloudflare backups have their own retention.
+
+Before retiring the old tunnel, open the hosted link on mobile data, submit a labeled test clip with the office importer offline, then restart the office backend and confirm the video appears once in **Feedback → All Feedback** and plays. Continue backing up the office database and uploads.

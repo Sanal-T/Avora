@@ -37,6 +37,10 @@ def source_enabled(system):
     return config.sync_enable_quotations if system == SOURCE_QUOTATIONS else config.sync_enable_scheduler
 
 
+def uses_scheduler_workflow(db):
+    return uses_original_databases(db) and source_enabled(SOURCE_SCHEDULER)
+
+
 def read_original_rows(db, model, date_from, date_to, *, records=False, search=None, include_details=False, offset=0, limit=None):
     table, day, summary_fields, record_fields, searchable = SOURCES[model]
     system = SOURCE_QUOTATIONS if model is SyncQuotation else SOURCE_SCHEDULER
@@ -108,13 +112,16 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
     return result
 
 
-def read_original_production(date_from, date_to, *, offset=0, limit=None):
+def read_original_production(date_from, date_to, *, workflow_only=False, offset=0, limit=None):
     if not source_enabled(SOURCE_SCHEDULER):
         return []
-    sql = """
+    status_filter = "status IN ('Production', 'Completed')" if workflow_only else (
+        "lower(trim(status)) IN ('production', 'under production', 'completed')"
+    )
+    sql = f"""
         WITH production_enquiries AS (
             SELECT * FROM public.enquiries_register
-            WHERE lower(trim(status)) IN ('production', 'under production', 'completed')
+            WHERE {status_filter}
         ), production_register AS (
             SELECT 'enquiry-' || e.id::text AS id, e.id::text AS enquiry_id,
                    e.sl_no AS enquiry_number, e.job_card_no,
@@ -124,6 +131,9 @@ def read_original_production(date_from, date_to, *, offset=0, limit=None):
                    e.created_at AS source_created_at, e.updated_at, e.production_added_at AS added_at,
                    COALESCE(NULLIF(trim(e.job_card_date::text), '')::date, e.updated_at::date, e.created_at::date) AS record_date
             FROM production_enquiries e
+    """
+    if not workflow_only:
+        sql += """
             UNION ALL
             SELECT w.id::text, NULL, NULL, w.job_card_no,
                    NULLIF(trim(w.job_card_date::text), '')::date,
@@ -137,6 +147,8 @@ def read_original_production(date_from, date_to, *, offset=0, limit=None):
                 WHERE e.linked_work_confirmed_id = w.id
                    OR (NULLIF(lower(trim(e.job_card_no)), '') = lower(trim(w.job_card_no)))
             )
+        """
+    sql += """
         )
         SELECT id, enquiry_id, enquiry_number, job_card_no, job_card_date,
                project_name, client_name, confirmed_quotation_no, quotation_amount,
