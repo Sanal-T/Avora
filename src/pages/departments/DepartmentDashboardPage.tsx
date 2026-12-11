@@ -23,7 +23,6 @@ import { fetchProductionSlots, type ProductionSlot } from '../../data/production
 import { AllocateSlotModal } from './production/AllocateSlotModal'
 import {
   apiFetch,
-  ApiError,
   enquiryApi,
   designApi,
   quotationApi,
@@ -93,7 +92,7 @@ interface CachedDepartmentRecords {
   rawFeedback?: any[]
   feedbackFiles?: Record<string, { id: string; file_name: string }[]>
   rawProduction?: any[]
-  confirmedWorkNotice?: string
+  workflowProduction?: boolean
 }
 
 export function DepartmentDashboardPage({
@@ -139,7 +138,7 @@ export function DepartmentDashboardPage({
     initialRecords?.feedbackFiles || {},
   )
   const [rawProduction, setRawProduction] = useState<any[]>(initialRecords?.rawProduction || [])
-  const [confirmedWorkNotice, setConfirmedWorkNotice] = useState(initialRecords?.confirmedWorkNotice)
+  const [workflowProduction, setWorkflowProduction] = useState(initialRecords?.workflowProduction)
   const [productionTab, setProductionTab] = useState<'overview' | 'calendar'>('overview')
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date())
   const showProductionCalendar = departmentId === 'production' && productionTab === 'calendar'
@@ -285,11 +284,11 @@ export function DepartmentDashboardPage({
       if (cached.rawFeedback) setRawFeedback(cached.rawFeedback)
       if (cached.feedbackFiles) setFeedbackFiles(cached.feedbackFiles)
       if (cached.rawProduction) setRawProduction(cached.rawProduction)
-      setConfirmedWorkNotice(cached.confirmedWorkNotice)
+      setWorkflowProduction(cached.workflowProduction)
       setLoadingRecords(false)
     } else {
+      setWorkflowProduction(undefined)
       setLoadingRecords(true)
-      setConfirmedWorkNotice(undefined)
     }
     setLoadError(null)
 
@@ -374,16 +373,9 @@ export function DepartmentDashboardPage({
         })
         return { records: mapped, rawQuotations: items }
       } else if (departmentId === 'production') {
-        const [res, confirmed] = await Promise.all([
+        const [res, enquiries] = await Promise.all([
           productionApi.listWorkOrders({ page_size: 2000, date_from: dateFrom, date_to: dateTo, compact: true }),
-          productionApi.listConfirmedWork(dateFrom, dateTo)
-            .then((items) => ({ items, notice: undefined }))
-            .catch((error: unknown) => ({
-              items: [],
-              notice: error instanceof ApiError && error.status === 403
-                ? 'Your role cannot view production records from the scheduler.'
-                : 'Could not load production records from the scheduler.',
-            })),
+          productionApi.listProductionEnquiries(dateFrom, dateTo),
         ])
         const items = res.items || []
         const mapped: DashboardRecord[] = items.map((wo) => {
@@ -404,7 +396,7 @@ export function DepartmentDashboardPage({
             link: `/production/${wo.id}`,
           }
         })
-        const confirmedRows: DashboardRecord[] = confirmed.items.map((record) => ({
+        const enquiryRows: DashboardRecord[] | undefined = enquiries?.map((record) => ({
           id: `confirmed-${record.id}`,
           code: record.job_card_no?.trim() || (record.enquiry_id ? `ENQ-${record.enquiry_number ?? record.enquiry_id}` : '—'),
           title: record.project_name?.trim() || 'Confirmed work',
@@ -420,9 +412,9 @@ export function DepartmentDashboardPage({
           schedulerLink: record.enquiry_id ? schedulerEnquiryUrl(record.enquiry_id) : undefined,
         }))
         return {
-          records: [...mapped, ...confirmedRows],
+          records: enquiryRows ?? mapped,
           rawProduction: items,
-          confirmedWorkNotice: confirmed.notice,
+          workflowProduction: enquiries !== null,
         }
       } else if (departmentId === 'feedback') {
         const res = await feedbackApi.listFeedback({ page_size: 2000, date_from: dateFrom, date_to: dateTo })
@@ -461,7 +453,7 @@ export function DepartmentDashboardPage({
         if (payload.rawFeedback !== undefined) setRawFeedback(payload.rawFeedback)
         if (payload.feedbackFiles !== undefined) setFeedbackFiles(payload.feedbackFiles)
         if (payload.rawProduction !== undefined) setRawProduction(payload.rawProduction)
-        setConfirmedWorkNotice(payload.confirmedWorkNotice)
+        setWorkflowProduction(payload.workflowProduction)
       })
       .catch((err: any) => {
         console.warn(`Could not load records for ${departmentId}:`, err)
@@ -486,6 +478,18 @@ export function DepartmentDashboardPage({
     filterKey: string
     alert?: boolean
   }[] = useMemo(() => {
+    if (departmentId === 'production') {
+      if (workflowProduction === undefined) return []
+      if (workflowProduction) {
+        const completed = records.filter((record) => record.status === 'completed').length
+        return [
+          { label: 'Production enquiries', value: String(records.length), note: 'From the Enquiry Register', filterKey: 'all' },
+          { label: 'Active', value: String(records.length - completed), note: 'Current status count', filterKey: 'active' },
+          { label: 'Completed', value: String(completed), note: 'Current status count', filterKey: 'completed' },
+        ]
+      }
+    }
+
     if (liveSummary) {
       return [
         {
@@ -520,7 +524,7 @@ export function DepartmentDashboardPage({
     return [
       { label: `Total ${meta.label}`, value: String(totalCount), note: 'All records', filterKey: 'all' },
     ]
-  }, [liveSummary, records, departmentId, meta.label])
+  }, [liveSummary, records, departmentId, meta.label, workflowProduction])
 
   // Attention Items
   const attentionItems = useMemo(() => {
@@ -1164,9 +1168,6 @@ export function DepartmentDashboardPage({
           </div>
 
           {/* Table Data */}
-          {departmentId === 'production' && confirmedWorkNotice && (
-            <p role="status" className="pt-2 text-xs text-muted-foreground">{confirmedWorkNotice}</p>
-          )}
           <div className="overflow-x-auto mt-2">
             <table className="w-full table-fixed text-left text-xs">
               <thead>

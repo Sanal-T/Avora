@@ -2,6 +2,8 @@
 
 import ipaddress
 import logging
+import os
+import sqlite3
 import time
 import uuid
 from collections import Counter
@@ -20,6 +22,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from app import models
 from app.api.routes.files import UPLOAD_DIR
 from app.db.session import SessionLocal
+from app.video_feedback_queue import FeedbackQueue
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
 logger = logging.getLogger(__name__)
@@ -30,6 +33,13 @@ MAX_FEEDBACK_LENGTH = 1000
 PAGE = Path(__file__).with_name("video_feedback.html")
 request_counts: Counter[str] = Counter()
 request_window = 0
+queue_path = os.environ.get("VIDEO_FEEDBACK_QUEUE_PATH")
+feedback_queue = (
+    FeedbackQueue(Path(queue_path), os.environ.get("VIDEO_FEEDBACK_SYNC_TOKEN", ""))
+    if queue_path else None
+)
+if feedback_queue:
+    app.include_router(feedback_queue.router())
 
 
 class UploadTooLarge(MultiPartException):
@@ -52,8 +62,8 @@ def feedback_page() -> FileResponse:
 def check_rate_limit(request: Request) -> None:
     global request_window
     host = request.client.host if request.client else "127.0.0.1"
-    # Cloudflare supplies the visitor address to this loopback-only app.
-    if host == "127.0.0.1":
+    # Cloudflare supplies the visitor address to the quick tunnel and Render's public gateway.
+    if feedback_queue or host == "127.0.0.1":
         try:
             host = str(ipaddress.ip_address(request.headers.get("CF-Connecting-IP", "")))
         except ValueError:
@@ -92,7 +102,7 @@ def video_format(file: BinaryIO) -> tuple[str, str]:
 
 def save_feedback(
     submission_id: uuid.UUID, name: str, division: str, job_card: str, video: UploadFile,
-    *, rating: int | None, comments: str, suggestions: str,
+    *, rating: int | None, comments: str, suggestions: str, received_at: datetime | None = None,
 ) -> None:
     if not video.size or video.size > MAX_VIDEO_SIZE:
         raise HTTPException(413, "Choose a video up to 50 MB.")
@@ -102,11 +112,12 @@ def save_feedback(
         with SessionLocal.begin() as db:
             if db.scalar(select(models.Feedback.id).where(models.Feedback.video_submission_id == submission_id)):
                 return
+            received_at = received_at or datetime.now(timezone.utc)
             feedback = models.Feedback(
                 video_submission_id=submission_id, submitted_customer_name=name,
                 submitted_job_card=job_card or None, category=division, status="Received",
                 rating=rating, comments=comments or None, suggestions=suggestions or None,
-                received_at=datetime.now(timezone.utc),
+                received_at=received_at, created_at=received_at,
             )
             db.add(feedback)
             db.flush()
@@ -117,6 +128,8 @@ def save_feedback(
                 path = target
                 while chunk := video.file.read(1024 * 1024):
                     output.write(chunk)
+                output.flush()
+                os.fsync(output.fileno())
             db.add(models.Attachment(
                 entity_type="feedback", entity_id=str(feedback.id), file_name=f"Video feedback{extension}",
                 file_size=video.size, mime_type=mime, storage_path=str(path),
@@ -165,10 +178,17 @@ async def submit_feedback(request: Request) -> dict[str, bool]:
             raise HTTPException(422, f"Use at most {MAX_FEEDBACK_LENGTH} characters in each written field.")
         if not isinstance(video, UploadFile):
             raise HTTPException(422, "Record or choose a video.")
+        if feedback_queue:
+            if not video.size or video.size > MAX_VIDEO_SIZE:
+                raise HTTPException(413, "Choose a video up to 50 MB.")
+            video_format(video.file)
         await run_in_threadpool(
-            save_feedback, submission_id, name, division, job_card, video,
+            feedback_queue.save if feedback_queue else save_feedback, submission_id, name, division, job_card, video,
             rating=int(rating) if rating else None, comments=comments, suggestions=suggestions,
         )
         return {"received": True}
+    except (OSError, sqlite3.Error) as exc:
+        logger.exception("Hosted video feedback could not be queued")
+        raise HTTPException(503, "Could not save the video. Please retry.") from exc
     finally:
         await form.close()

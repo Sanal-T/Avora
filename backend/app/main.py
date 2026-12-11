@@ -17,6 +17,7 @@ from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.services import notification_service
 from app.sync.google_feedback import import_google_feedback
+from app.sync.video_feedback import import_video_feedback
 
 # Configure structured system logging with ISO timestamps
 logging.basicConfig(
@@ -66,6 +67,17 @@ async def _google_feedback_loop() -> None:
         await asyncio.sleep(300)
 
 
+async def _video_feedback_loop() -> None:
+    while True:
+        try:
+            imported = await asyncio.to_thread(import_video_feedback, settings)
+            if imported:
+                logger.info("Imported %s hosted video feedback submissions", imported)
+        except Exception as exc:
+            logger.warning("Hosted video feedback sync will retry (%s).", type(exc).__name__)
+        await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     tasks = []
@@ -74,6 +86,8 @@ async def lifespan(_app: FastAPI):
             tasks.append(asyncio.create_task(_reminder_scheduler_loop()))
         if settings.google_feedback_credentials_file:
             tasks.append(asyncio.create_task(_google_feedback_loop()))
+        if settings.video_feedback_inbox_url or settings.video_feedback_sync_token:
+            tasks.append(asyncio.create_task(_video_feedback_loop()))
     try:
         yield
     finally:

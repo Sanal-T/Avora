@@ -44,6 +44,29 @@ def test_department_summary_endpoints(client):
         assert "metrics" in summary
 
 
+def test_production_dashboard_counts_the_workflow_register(client, monkeypatch):
+    from app.api.routes import dashboard
+
+    headers = {"Authorization": f"Bearer {get_auth_token(client)}"}
+    rows = [
+        {"id": "enquiry-27", "production_status": "Production"},
+        {"id": "enquiry-28", "production_status": "Completed"},
+    ]
+
+    def read_production(date_from, date_to, *, workflow_only, offset=0, limit=None):
+        assert workflow_only
+        return rows[offset:] if limit is None else rows[offset:offset + limit]
+
+    monkeypatch.setattr(dashboard, "uses_scheduler_workflow", lambda db: True)
+    monkeypatch.setattr(dashboard, "read_original_production", read_production)
+    summary = client.get("/api/dashboard/production/summary", headers=headers)
+    register = client.get("/api/dashboard/registers/production-enquiries", headers=headers)
+    assert summary.status_code == register.status_code == 200
+    assert summary.json()["primary_value"] == "2"
+    assert {m["label"]: m["value"] for m in summary.json()["metrics"]} == {"Active": "1", "Completed": "1"}
+    assert [r["id"] for r in register.json()["items"] if r["status_group"] == "active"] == ["enquiry-27"]
+
+
 def test_dashboard_accounts_access_restricted_to_finance_roles(client, db_session):
     from app.core.security import get_password_hash
     from app.models.auth import User

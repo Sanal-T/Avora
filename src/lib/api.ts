@@ -617,20 +617,36 @@ export interface ConfirmedProductionRecord {
   added_at: string | null
 }
 
+async function listSchedulerProduction(register: 'work-confirmed' | 'production-enquiries', dateFrom?: string, dateTo?: string) {
+  const query = new URLSearchParams()
+  if (dateFrom) query.set('date_from', dateFrom)
+  if (dateTo) query.set('date_to', dateTo)
+
+  const records: ConfirmedProductionRecord[] = []
+  for (let page = 1; ; page += 1) {
+    query.set('page', String(page))
+    const result = await apiFetch<{ items: ConfirmedProductionRecord[]; has_more: boolean; enabled?: boolean }>(
+      `/api/dashboard/registers/${register}?${query.toString()}`,
+    )
+    if (result.enabled === false) return null
+    records.push(...result.items)
+    if (!result.has_more || !result.items.length) return records
+  }
+}
+
 export const productionApi = {
   async listConfirmedWork(dateFrom?: string, dateTo?: string): Promise<ConfirmedProductionRecord[]> {
-    const query = new URLSearchParams()
-    if (dateFrom) query.set('date_from', dateFrom)
-    if (dateTo) query.set('date_to', dateTo)
+    return (await listSchedulerProduction('work-confirmed', dateFrom, dateTo)) ?? []
+  },
 
-    const records: ConfirmedProductionRecord[] = []
-    for (let page = 1; ; page += 1) {
-      query.set('page', String(page))
-      const result = await apiFetch<{ items: ConfirmedProductionRecord[]; has_more: boolean }>(
-        `/api/dashboard/registers/work-confirmed?${query.toString()}`,
-      )
-      records.push(...result.items)
-      if (!result.has_more || !result.items.length) return records
+  async listProductionEnquiries(dateFrom?: string, dateTo?: string) {
+    try {
+      return await listSchedulerProduction('production-enquiries', dateFrom, dateTo)
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404 && error.detail === 'Unknown register')) throw error
+      const records = await productionApi.listConfirmedWork(dateFrom, dateTo)
+      return records.filter((record) => record.enquiry_id
+        && (record.production_status === 'Production' || record.production_status === 'Completed'))
     }
   },
 

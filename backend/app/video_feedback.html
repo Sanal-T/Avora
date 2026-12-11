@@ -77,6 +77,22 @@
     const error = document.querySelector('#error')
     let clip, submissionId, previewUrl
 
+    async function sendFeedback(path, options) {
+      const response = await fetch(path, options)
+      const body = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(body?.detail || 'Could not upload the video. Please retry.')
+      return body
+    }
+
+    function encodePart(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result.split(',')[1])
+        reader.onerror = () => reject(new Error('Could not read the video. Please try again.'))
+        reader.readAsDataURL(blob)
+      })
+    }
+
     record.addEventListener('click', () => camera.click())
     choose.addEventListener('click', () => library.click())
     for (const picker of [camera, library]) {
@@ -113,12 +129,27 @@
       status.textContent = 'Uploading your video…'
       const data = new FormData(form)
       data.set('submission_id', submissionId)
-      data.set('video', clip)
       try {
-        const response = await fetch('/api/public/video-feedback', { method: 'POST', body: data })
-        if (!response.ok) {
-          const body = await response.json().catch(() => null)
-          throw new Error(body?.detail || 'Could not upload the video. Please retry.')
+        const endpoint = '/api/public/video-feedback'
+        const chunkSize = Number(document.body.dataset.chunkSize)
+        if (chunkSize > 0) {
+          const result = await sendFeedback(`${endpoint}/init`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...Object.fromEntries(data), size: clip.size }),
+          })
+          if (!result.received) {
+            for (let offset = 0; offset < clip.size; offset += chunkSize) {
+              const end = Math.min(offset + chunkSize, clip.size)
+              await sendFeedback(`${endpoint}/${submissionId}/chunks/${offset / chunkSize}`, {
+                method: 'PUT', body: await encodePart(clip.slice(offset, end)),
+              })
+              status.textContent = `Uploading your video… ${Math.floor(100 * end / clip.size)}%`
+            }
+            await sendFeedback(`${endpoint}/${submissionId}/finish`, { method: 'POST' })
+          }
+        } else {
+          data.set('video', clip)
+          await sendFeedback(endpoint, { method: 'POST', body: data })
         }
         form.hidden = true
         URL.revokeObjectURL(previewUrl)
