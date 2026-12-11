@@ -18,7 +18,9 @@ import { StatusBadge } from '../../components/shared/StatusBadge'
 import { DEPARTMENT_META, type DepartmentId } from '../../lib/departments'
 import type { RangeKey } from '../../data/dashboard'
 import { cn } from '../../lib/cn'
-import { rangeDates } from '../../lib/dates'
+import { rangeDates, toISO } from '../../lib/dates'
+import { fetchProductionSlots, type ProductionSlot } from '../../data/productionSlots'
+import { AllocateSlotModal } from './production/AllocateSlotModal'
 import {
   apiFetch,
   ApiError,
@@ -59,6 +61,13 @@ const productionAddedTime = new Intl.DateTimeFormat('en-IN', {
   timeStyle: 'short',
   timeZone: 'Asia/Kolkata',
 })
+
+function schedulerEnquiryUrl(enquiryId: string) {
+  return new URL(
+    `/enquiries?enquiry=${encodeURIComponent(enquiryId)}`,
+    import.meta.env.VITE_SCHEDULER_URL || `http://${window.location.hostname}:5050`,
+  ).href
+}
 
 function normalizeFilterKey(label: string): string {
   const l = label.toLowerCase()
@@ -125,7 +134,7 @@ export function DepartmentDashboardPage({
   const [productionEnquiryError, setProductionEnquiryError] = useState(false)
   const showSentToProduction = departmentId === 'quotations' && quotationTab === 'sent_to_production'
   const [rawFeedback, setRawFeedback] = useState<any[]>(initialRecords?.rawFeedback || [])
-  const [feedbackTab, setFeedbackTab] = useState<'all' | 'Interior' | 'Exterior' | 'Signage'>('Interior')
+  const [feedbackTab, setFeedbackTab] = useState<'all' | 'Interior' | 'Exterior' | 'Signage'>('all')
   const [feedbackFiles, setFeedbackFiles] = useState<Record<string, { id: string; file_name: string }[]>>(
     initialRecords?.feedbackFiles || {},
   )
@@ -133,6 +142,14 @@ export function DepartmentDashboardPage({
   const [confirmedWorkNotice, setConfirmedWorkNotice] = useState(initialRecords?.confirmedWorkNotice)
   const [productionTab, setProductionTab] = useState<'overview' | 'calendar'>('overview')
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date())
+  const showProductionCalendar = departmentId === 'production' && productionTab === 'calendar'
+  const [calendarJobs, setCalendarJobs] = useState<ConfirmedProductionRecord[]>([])
+  const [calendarSlots, setCalendarSlots] = useState<ProductionSlot[]>([])
+  const [calendarLoading, setCalendarLoading] = useState(true)
+  const [calendarError, setCalendarError] = useState(false)
+  const [showScheduledJobs, setShowScheduledJobs] = useState(false)
+  const [selectedCalendarJob, setSelectedCalendarJob] = useState<ConfirmedProductionRecord>()
+  const [editingCalendarSlot, setEditingCalendarSlot] = useState<ProductionSlot | null>(null)
   const [loadingRecords, setLoadingRecords] = useState(!initialRecords)
   const refreshingRecords = loadingRecords || (showSentToProduction && loadingProductionEnquiries)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -142,6 +159,22 @@ export function DepartmentDashboardPage({
   const [page, setPage] = useState(1)
   const pageSize = 10
   const handledRefreshRef = useRef(0)
+
+  useEffect(() => {
+    if (!showProductionCalendar) return
+    let active = true
+    setCalendarLoading(true)
+    setCalendarError(false)
+    Promise.all([productionApi.listConfirmedWork(), fetchProductionSlots()])
+      .then(([jobs, slots]) => {
+        if (!active) return
+        setCalendarJobs(jobs)
+        setCalendarSlots(slots)
+      })
+      .catch(() => { if (active) setCalendarError(true) })
+      .finally(() => { if (active) setCalendarLoading(false) })
+    return () => { active = false }
+  }, [showProductionCalendar, refreshTrigger])
 
   useEffect(() => {
     if (departmentId !== 'production' && !showSentToProduction) return
@@ -384,12 +417,7 @@ export function DepartmentDashboardPage({
           sourceStatus: record.production_status?.trim(),
           date: record.record_date || record.job_card_date || record.source_created_at?.slice(0, 10),
           addedAt: record.added_at,
-          schedulerLink: record.enquiry_id
-            ? new URL(
-              `/enquiries?enquiry=${encodeURIComponent(record.enquiry_id)}`,
-              import.meta.env.VITE_SCHEDULER_URL || `http://${window.location.hostname}:5050`,
-            ).href
-            : undefined,
+          schedulerLink: record.enquiry_id ? schedulerEnquiryUrl(record.enquiry_id) : undefined,
         }))
         return {
           records: [...mapped, ...confirmedRows],
@@ -632,10 +660,10 @@ export function DepartmentDashboardPage({
       {departmentId === 'feedback' && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
           {[
+            { id: 'all', label: 'All Feedback' },
             { id: 'Interior', label: 'Interior' },
             { id: 'Exterior', label: 'Exterior' },
             { id: 'Signage', label: 'Signage' },
-            { id: 'all', label: 'All Feedback' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -654,7 +682,7 @@ export function DepartmentDashboardPage({
         </div>
       )}
 
-      {departmentId === 'production' && productionTab === 'calendar' ? (
+      {showProductionCalendar ? (
         <Card className="p-5 space-y-4">
           {(() => {
             const year = calendarMonth.getFullYear()
@@ -664,7 +692,11 @@ export function DepartmentDashboardPage({
             const daysInMonth = new Date(year, month + 1, 0).getDate()
             const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7
             const monthLabel = calendarMonth.toLocaleString('en-US', { month: 'long', year: 'numeric' })
-            const todayIso = new Date().toISOString().slice(0, 10)
+            const todayIso = toISO(new Date())
+            const scheduledJobIds = new Set(calendarSlots.map((slot) => slot.schedulerJobId))
+            const activeJobs = calendarJobs.filter((job) => job.status_group === 'active')
+            const unscheduledCount = activeJobs.filter((job) => !scheduledJobIds.has(job.id)).length
+            const visibleJobs = showScheduledJobs ? activeJobs : activeJobs.filter((job) => !scheduledJobIds.has(job.id))
 
             return (
               <>
@@ -672,7 +704,7 @@ export function DepartmentDashboardPage({
                   <div>
                     <h3 className="text-sm font-semibold text-foreground">Production Calendar</h3>
                     <p className="text-xs text-muted-foreground">
-                      Live work orders scheduled across {monthLabel}.
+                      Production slots and work orders for {monthLabel}.
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -716,8 +748,12 @@ export function DepartmentDashboardPage({
                     const cellDate = isCurrentMonth
                       ? `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`
                       : ''
+                    const daySlots = isCurrentMonth
+                      ? calendarSlots.filter((slot) => cellDate >= slot.startDate && cellDate <= slot.endDate)
+                      : []
                     const dayOrders = isCurrentMonth
                       ? rawProduction.filter((wo) => {
+                          if (daySlots.some((slot) => slot.workOrderId === wo.id)) return false
                           const start = wo.planned_start_date || wo.actual_start_date
                           const end = wo.planned_end_date || start
                           if (!start) return false
@@ -738,6 +774,17 @@ export function DepartmentDashboardPage({
                           {isCurrentMonth ? dayNum : ''}
                         </span>
                         <div className="flex flex-col gap-1 overflow-y-auto">
+                          {daySlots.map((slot) => (
+                            <button
+                              key={slot.id}
+                              type="button"
+                              onClick={() => setEditingCalendarSlot(slot)}
+                              title={`${slot.title} · ${slot.stage} · ${slot.leadWorker}`}
+                              className="truncate rounded border border-primary/30 bg-primary/15 px-1.5 py-0.5 text-left text-[10px] font-medium text-primary hover:bg-primary/25"
+                            >
+                              {slot.title} · {slot.stage}
+                            </button>
+                          ))}
                           {dayOrders.map((wo) => (
                             <Link
                               key={wo.id}
@@ -760,6 +807,50 @@ export function DepartmentDashboardPage({
                     )
                   })}
                 </div>
+                <div className="space-y-3 border-t border-border pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold">Unscheduled jobs{calendarLoading || calendarError ? '' : ` (${unscheduledCount})`}</h3>
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <input type="checkbox" checked={showScheduledJobs} onChange={(e) => setShowScheduledJobs(e.target.checked)} />
+                      Include scheduled jobs
+                    </label>
+                  </div>
+                  {calendarLoading ? <p role="status" className="text-xs text-muted-foreground">Loading jobs and slots…</p>
+                    : calendarError ? <p role="alert" className="text-xs text-danger">Could not load production jobs and slots. Use Refresh to try again.</p>
+                      : visibleJobs.length === 0 ? <p className="text-xs text-muted-foreground">No {showScheduledJobs ? 'active' : 'unscheduled'} jobs.</p>
+                        : <ul className="divide-y divide-border">
+                          {visibleJobs.map((job) => (
+                            <li key={job.id} className="flex items-center justify-between gap-3 py-2">
+                              <div>
+                                <p className="text-sm font-medium">{job.project_name?.trim() || 'Confirmed job'}</p>
+                                <p className="text-xs text-muted-foreground">
+                                  {[job.client_name, job.job_card_no, job.confirmed_quotation_no && `Quote ${job.confirmed_quotation_no}`].filter(Boolean).join(' · ')}
+                                </p>
+                                {job.enquiry_id && (
+                                  <a className="text-xs text-primary hover:underline" href={schedulerEnquiryUrl(job.enquiry_id)} target="_blank" rel="noopener noreferrer">
+                                    Open Scheduler enquiry
+                                  </a>
+                                )}
+                              </div>
+                              <Button variant="outline" size="sm" onClick={() => setSelectedCalendarJob(job)}>
+                                {scheduledJobIds.has(job.id) ? 'Add slot' : 'Schedule'}
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>}
+                </div>
+                <AllocateSlotModal
+                  open={!!selectedCalendarJob || !!editingCalendarSlot}
+                  schedulerJob={selectedCalendarJob}
+                  existingSlot={editingCalendarSlot}
+                  onClose={() => { setSelectedCalendarJob(undefined); setEditingCalendarSlot(null) }}
+                  onSaveSuccess={(slot) => {
+                    const [slotYear, slotMonth] = slot.startDate.split('-').map(Number)
+                    setCalendarMonth(new Date(slotYear, slotMonth - 1, 1))
+                    setCalendarSlots((previous) => [...previous.filter((item) => item.id !== slot.id), slot])
+                    setRefreshTrigger((previous) => previous + 1)
+                  }}
+                />
               </>
             )
           })()}
@@ -797,13 +888,17 @@ export function DepartmentDashboardPage({
                     feedbackTab === 'all'
                       ? rawFeedback
                       : rawFeedback.filter(
-                          (f) => (f.category || '').toLowerCase() === feedbackTab.toLowerCase(),
+                          (f) => (f.category || '').trim().toLowerCase() === feedbackTab.toLowerCase(),
                         )
-                  if (filtered.length === 0) {
+                  if (loadingRecords || loadError || filtered.length === 0) {
                     return (
                       <tr>
                         <td colSpan={feedbackTab === 'all' ? 7 : 6} className="py-8 text-center text-muted-foreground">
-                          No {feedbackTab === 'all' ? '' : `${feedbackTab} `}feedback responses found in the database.
+                          {loadingRecords
+                            ? 'Loading feedback…'
+                            : loadError
+                              ? 'Could not load feedback. Use Refresh to try again.'
+                              : `No ${feedbackTab === 'all' ? '' : `${feedbackTab} `}feedback records found.`}
                         </td>
                       </tr>
                     )

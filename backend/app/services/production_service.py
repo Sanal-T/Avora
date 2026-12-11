@@ -742,6 +742,8 @@ def create_production_slot(
 ) -> ProductionSlotRead:
     bay = data.bay.strip()
     work_order_code = data.work_order_code
+    if data.scheduler_job_id and data.work_order_id:
+        raise HTTPException(status_code=422, detail="Choose a Scheduler job or an Avora work order.")
     if data.work_order_id is not None:
         wo = get_work_order(db, data.work_order_id)
         if not work_order_code:
@@ -769,6 +771,7 @@ def create_production_slot(
             code=code,
             work_order_id=data.work_order_id,
             work_order_code=work_order_code,
+            scheduler_job_id=data.scheduler_job_id,
             client=data.client.strip(),
             title=data.title.strip(),
             bay=bay,
@@ -820,6 +823,8 @@ def update_production_slot(
     updates = data.model_dump(exclude_unset=True)
 
     new_work_order_id = updates.get("work_order_id", slot.work_order_id)
+    if slot.scheduler_job_id and new_work_order_id:
+        raise HTTPException(status_code=422, detail="A Scheduler slot cannot be linked to an Avora work order.")
     if "work_order_id" in updates and new_work_order_id is not None:
         wo = get_work_order(db, new_work_order_id)
         if "work_order_code" not in updates or not updates["work_order_code"]:

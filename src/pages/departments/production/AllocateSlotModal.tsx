@@ -15,7 +15,8 @@ import {
   PRODUCTION_STAGES,
   saveProductionSlotToApi,
 } from '../../../data/productionSlots'
-import { productionApi, labourApi, type WorkOrder, type Worker } from '../../../lib/api'
+import { productionApi, labourApi, type ConfirmedProductionRecord, type WorkOrder, type Worker } from '../../../lib/api'
+import { toISO } from '../../../lib/dates'
 
 export type AllocateSlotModalProps = {
   open: boolean
@@ -23,6 +24,7 @@ export type AllocateSlotModalProps = {
   existingSlot?: MockProductionSlot | null
   preselectedWorkOrderId?: string
   preselectedDate?: string
+  schedulerJob?: ConfirmedProductionRecord
   onSaveSuccess: (slot: MockProductionSlot) => void
 }
 
@@ -32,6 +34,7 @@ export function AllocateSlotModal({
   existingSlot,
   preselectedWorkOrderId,
   preselectedDate,
+  schedulerJob,
   onSaveSuccess,
 }: AllocateSlotModalProps) {
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([])
@@ -52,19 +55,26 @@ export function AllocateSlotModal({
   const [notes, setNotes] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const schedulerJobId = existingSlot?.schedulerJobId ?? schedulerJob?.id
+  const schedulerReference = existingSlot?.workOrderCode ?? (
+    schedulerJob?.job_card_no?.trim() || schedulerJob?.confirmed_quotation_no?.trim() ||
+    (schedulerJob?.enquiry_number != null ? `ENQ-${schedulerJob.enquiry_number}` : '')
+  )
 
   // Fetch live work orders and workers when modal is opened
   useEffect(() => {
     if (!open) return
-    productionApi
-      .listWorkOrders({ page_size: 50 })
-      .then((res) => setWorkOrders(res.items || []))
-      .catch(() => {})
+    if (!schedulerJobId) {
+      productionApi
+        .listWorkOrders({ page_size: 50 })
+        .then((res) => setWorkOrders(res.items || []))
+        .catch(() => {})
+    }
     labourApi
       .listWorkers({ page_size: 50 })
       .then((res) => setWorkers(res.items || []))
       .catch(() => {})
-  }, [open])
+  }, [open, schedulerJobId])
 
   // Reset or fill values when modal opens
   useEffect(() => {
@@ -87,14 +97,19 @@ export function AllocateSlotModal({
       setNotes(existingSlot.notes || '')
       setError(null)
     } else {
-      const defaultWoId = preselectedWorkOrderId || (workOrders[0]?.id ?? 'custom')
+      const defaultWoId = schedulerJob ? 'custom' : preselectedWorkOrderId || (workOrders[0]?.id ?? 'custom')
       const targetWo = workOrders.find((w) => w.id === defaultWoId)
 
-      const initialStart = preselectedDate || '2026-11-20'
-      const initialEnd = preselectedDate ? preselectedDate : '2026-11-24'
+      const initialStart = preselectedDate || toISO(new Date())
 
       setSelectedWorkOrderId(defaultWoId)
-      if (targetWo) {
+      if (schedulerJob) {
+        setTitle((schedulerJob.project_name?.trim() || schedulerReference || 'Production job').slice(0, 250))
+        setClient((schedulerJob.client_name?.trim() || 'Client unspecified').slice(0, 200))
+        setStage('Cutting')
+        setLeadWorker('')
+        setPriority('medium')
+      } else if (targetWo) {
         setTitle(`${targetWo.title} - Production Window`)
         setClient(targetWo.customer_company || targetWo.customer_name || 'Direct Customer')
         setStage('Cutting')
@@ -108,15 +123,15 @@ export function AllocateSlotModal({
       }
       setBay('CNC Bay 1')
       setStartDate(initialStart)
-      setEndDate(initialEnd)
+      setEndDate(initialStart)
       setStartTime('08:00')
       setEndTime('17:00')
       setStatus('allocated')
-      setCapacityHours(28)
+      setCapacityHours(schedulerJob ? 8 : 28)
       setNotes('')
       setError(null)
     }
-  }, [open, existingSlot, preselectedWorkOrderId, preselectedDate, workOrders])
+  }, [open, existingSlot, preselectedWorkOrderId, preselectedDate, workOrders, schedulerJob, schedulerReference])
 
   // When work order selection changes
   const handleWorkOrderChange = (woId: string) => {
@@ -193,8 +208,9 @@ export function AllocateSlotModal({
     try {
       const savedSlot = await saveProductionSlotToApi({
         id: existingSlot?.id,
-        work_order_id: selectedWorkOrderId !== 'custom' ? selectedWorkOrderId : null,
-        work_order_code: matchedWo ? matchedWo.work_order_number : 'CUSTOM',
+        work_order_id: !schedulerJobId && selectedWorkOrderId !== 'custom' ? selectedWorkOrderId : null,
+        work_order_code: schedulerJobId ? schedulerReference.slice(0, 50) || null : matchedWo?.work_order_number || 'CUSTOM',
+        scheduler_job_id: existingSlot ? undefined : schedulerJobId,
         client:
           client.trim() ||
           (matchedWo ? matchedWo.customer_company || matchedWo.customer_name || 'Factory Floor' : 'Factory Floor'),
@@ -245,7 +261,9 @@ export function AllocateSlotModal({
 
         {/* Work Order Association */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Select
+          {schedulerJobId ? (
+            <Input label="Designer Scheduler job" value={schedulerReference || schedulerJobId} readOnly />
+          ) : <Select
             label="Associate Work Order"
             value={selectedWorkOrderId}
             onChange={(e) => handleWorkOrderChange(e.target.value)}
@@ -256,7 +274,7 @@ export function AllocateSlotModal({
               </option>
             ))}
             <option value="custom">+ Manual / Internal Job / Maintenance</option>
-          </Select>
+          </Select>}
 
           <Input
             label="Client / Project Tag"

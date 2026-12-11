@@ -177,6 +177,7 @@ def _validate_hhmm(value: str, field_name: str) -> str:
 class ProductionSlotBase(BaseModel):
     work_order_id: uuid.UUID | None = None
     work_order_code: str | None = Field(default=None, max_length=50)
+    scheduler_job_id: str | None = Field(default=None, min_length=1, max_length=128)
     client: str = Field(min_length=1, max_length=200)
     title: str = Field(min_length=1, max_length=250)
     bay: str = Field(min_length=1, max_length=100)

@@ -554,6 +554,7 @@ export interface ApiProductionSlot {
   code: string
   work_order_id?: string | null
   work_order_code?: string | null
+  scheduler_job_id?: string | null
   client: string
   title: string
   bay: string
@@ -580,6 +581,7 @@ export interface ProductionSlotCreateInput {
   code?: string
   work_order_id?: string | null
   work_order_code?: string | null
+  scheduler_job_id?: string | null
   client: string
   title: string
   bay: string

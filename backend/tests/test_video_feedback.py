@@ -12,6 +12,7 @@ def test_video_feedback_upload_is_private_and_idempotent(db_session, tmp_path, m
     monkeypatch.setattr(video_feedback, "UPLOAD_DIR", str(tmp_path))
     monkeypatch.setattr(video_feedback, "request_counts", video_feedback.Counter())
     submission_id = uuid.uuid4()
+    rated_submission_id = uuid.uuid4()
     fields = {
         "submission_id": str(submission_id),
         "name": "Video feedback test",
@@ -24,7 +25,11 @@ def test_video_feedback_upload_is_private_and_idempotent(db_session, tmp_path, m
     async def check():
         transport = httpx.ASGITransport(app=video_feedback.app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            assert (await client.get("/")).status_code == 200
+            page = await client.get("/")
+            assert page.status_code == 200
+            assert "Rating (optional)" in page.text
+            assert "Service &amp; Product Quality (optional)" in page.text
+            assert "Suggestions / Complaints (optional)" in page.text
             for path in ("/docs", "/api/feedback", "/api/files", "/uploads/feedback"):
                 assert (await client.get(path)).status_code == 404
             endpoint = "/api/public/video-feedback"
@@ -37,11 +42,27 @@ def test_video_feedback_upload_is_private_and_idempotent(db_session, tmp_path, m
             for _ in range(2):
                 response = await client.post(endpoint, data=fields, files={"video": ("test.mp4", clip)})
                 assert response.status_code == 201
+            optional_fields = {
+                **fields, "submission_id": str(rated_submission_id), "rating": "5",
+                "comments": "Good finish", "suggestions": "Share a delivery update",
+            }
+            for invalid_fields in ({"rating": "6"}, {"suggestions": "x" * 1001}):
+                response = await client.post(
+                    endpoint, data={**optional_fields, **invalid_fields}, files={"video": ("test.mp4", clip)},
+                )
+                assert response.status_code == 422
+            response = await client.post(endpoint, data=optional_fields, files={"video": ("test.mp4", clip)})
+            assert response.status_code == 201
 
     asyncio.run(check())
     feedback = db_session.scalars(select(Feedback).where(Feedback.video_submission_id == submission_id)).one()
     attachment = db_session.scalars(select(Attachment).where(Attachment.entity_id == str(feedback.id))).one()
     assert feedback.status == "Received" and feedback.rating is None
+    assert feedback.comments is None and feedback.suggestions is None
+    rated_feedback = db_session.scalars(select(Feedback).where(Feedback.video_submission_id == rated_submission_id)).one()
+    assert (rated_feedback.rating, rated_feedback.comments, rated_feedback.suggestions) == (
+        5, "Good finish", "Share a delivery update",
+    )
     assert feedback.submitted_job_card == "JC-1"
     assert attachment.mime_type == "video/mp4"
     assert (tmp_path / "feedback" / f"{feedback.id}.mp4").read_bytes() == clip

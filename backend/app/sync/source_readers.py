@@ -102,6 +102,8 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
         if model is SyncDesignTask:
             row.deadline_at = parse_datetime(data["deadline_at"])
             row.assignee_source_pk = str(data.get("user_id") or "")
+        if model is SyncComplaint and records:
+            row.rectified_date = parse_date(data["rectified_date"])
         result.append(row)
     return result
 

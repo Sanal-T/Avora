@@ -95,6 +95,7 @@ def test_production_slot_persistence_and_overlap_validation(client, db_session):
         "/api/production/slots",
         headers=headers,
         json={
+            "scheduler_job_id": "enquiry-123",
             "client": "Aster Interiors",
             "title": "Conference Pods Milling",
             "bay": "CNC Bay 1",
@@ -112,11 +113,14 @@ def test_production_slot_persistence_and_overlap_validation(client, db_session):
     assert slot_a_res.status_code == 201
     slot_a = slot_a_res.json()
     assert slot_a["code"].startswith("SLOT-")
+    assert slot_a["scheduler_job_id"] == "enquiry-123"
+    assert slot_a["work_order_id"] is None
 
     # 2. Second user sees the persisted slot via GET /api/production/slots
     list_res = client.get("/api/production/slots", headers=second_headers)
     assert list_res.status_code == 200
-    assert any(s["id"] == slot_a["id"] for s in list_res.json()["items"])
+    persisted = next(s for s in list_res.json()["items"] if s["id"] == slot_a["id"])
+    assert persisted["scheduler_job_id"] == "enquiry-123"
 
     # 3. Overlapping bay + date + time -> 409 Conflict
     overlap_res = client.post(
@@ -198,6 +202,7 @@ def test_production_slot_persistence_and_overlap_validation(client, db_session):
     )
     assert ok_patch.status_code == 200
     assert ok_patch.json()["end_time"] == "11:30"
+    assert ok_patch.json()["scheduler_job_id"] == "enquiry-123"
 
     # 8. Invalid date range -> 422
     bad_dates = client.post(

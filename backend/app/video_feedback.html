@@ -11,7 +11,8 @@
     h1 { margin: 0.35rem 0 }
     form { display: grid; gap: 1rem; margin-top: 1.5rem }
     label { display: grid; gap: 0.3rem; font-weight: 600 }
-    input, select, button { min-height: 2.8rem; border: 1px solid #80786e; border-radius: 0.45rem; background: white; color: inherit; padding: 0.55rem 0.75rem; font: inherit }
+    input, select, textarea, button { min-height: 2.8rem; border: 1px solid #80786e; border-radius: 0.45rem; background: white; color: inherit; padding: 0.55rem 0.75rem; font: inherit }
+    textarea { resize: vertical }
     button { cursor: pointer; font-weight: 600 }
     button[type=submit] { background: #29211a; color: #fff; border-color: #29211a }
     button:disabled { opacity: 0.55; cursor: default }
@@ -43,6 +44,22 @@
       </div>
       <video id="preview" controls playsinline hidden></video>
       <p>Up to 50 MB. Your video goes to the AVORA team when you submit.</p>
+      <label>Rating (optional)
+        <select name="rating">
+          <option value="">Select a rating</option>
+          <option value="1">1 / 5</option>
+          <option value="2">2 / 5</option>
+          <option value="3">3 / 5</option>
+          <option value="4">4 / 5</option>
+          <option value="5">5 / 5</option>
+        </select>
+      </label>
+      <label>Service &amp; Product Quality (optional)
+        <textarea name="comments" rows="3" maxlength="1000"></textarea>
+      </label>
+      <label>Suggestions / Complaints (optional)
+        <textarea name="suggestions" rows="3" maxlength="1000"></textarea>
+      </label>
       <button id="submit" type="submit" disabled>Submit feedback</button>
     </form>
     <p id="status" role="status"></p>

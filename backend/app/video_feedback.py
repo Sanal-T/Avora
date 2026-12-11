@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 MAX_VIDEO_SIZE = 50 * 1024 * 1024
 MAX_REQUEST_SIZE = MAX_VIDEO_SIZE + 64 * 1024
 DIVISIONS = {"Interior", "Exterior", "Signage"}
+MAX_FEEDBACK_LENGTH = 1000
 PAGE = Path(__file__).with_name("video_feedback.html")
 request_counts: Counter[str] = Counter()
 request_window = 0
@@ -91,6 +92,7 @@ def video_format(file: BinaryIO) -> tuple[str, str]:
 
 def save_feedback(
     submission_id: uuid.UUID, name: str, division: str, job_card: str, video: UploadFile,
+    *, rating: int | None, comments: str, suggestions: str,
 ) -> None:
     if not video.size or video.size > MAX_VIDEO_SIZE:
         raise HTTPException(413, "Choose a video up to 50 MB.")
@@ -103,6 +105,7 @@ def save_feedback(
             feedback = models.Feedback(
                 video_submission_id=submission_id, submitted_customer_name=name,
                 submitted_job_card=job_card or None, category=division, status="Received",
+                rating=rating, comments=comments or None, suggestions=suggestions or None,
                 received_at=datetime.now(timezone.utc),
             )
             db.add(feedback)
@@ -136,7 +139,7 @@ async def submit_feedback(request: Request) -> dict[str, bool]:
         raise HTTPException(415, "Send the video using the feedback form.")
     try:
         form = await MultiPartParser(
-            request.headers, bounded_body(request), max_files=1, max_fields=4, max_part_size=4096,
+            request.headers, bounded_body(request), max_files=1, max_fields=7, max_part_size=4096,
         ).parse()
     except UploadTooLarge as exc:
         raise HTTPException(413, exc.message) from exc
@@ -146,6 +149,9 @@ async def submit_feedback(request: Request) -> dict[str, bool]:
         name = str(form.get("name", "")).strip()
         division = str(form.get("division", "")).strip()
         job_card = str(form.get("job_card", "")).strip()
+        rating = str(form.get("rating", "")).strip()
+        comments = str(form.get("comments", "")).strip()
+        suggestions = str(form.get("suggestions", "")).strip()
         video = form.get("video")
         try:
             submission_id = uuid.UUID(str(form.get("submission_id")))
@@ -153,9 +159,16 @@ async def submit_feedback(request: Request) -> dict[str, bool]:
             raise HTTPException(400, "Refresh the form and try again.") from exc
         if not 1 <= len(name) <= 150 or division not in DIVISIONS or len(job_card) > 100:
             raise HTTPException(422, "Enter your name and division. Job card number is optional.")
+        if rating and rating not in {"1", "2", "3", "4", "5"}:
+            raise HTTPException(422, "Choose a rating from 1 to 5 or leave it blank.")
+        if len(comments) > MAX_FEEDBACK_LENGTH or len(suggestions) > MAX_FEEDBACK_LENGTH:
+            raise HTTPException(422, f"Use at most {MAX_FEEDBACK_LENGTH} characters in each written field.")
         if not isinstance(video, UploadFile):
             raise HTTPException(422, "Record or choose a video.")
-        await run_in_threadpool(save_feedback, submission_id, name, division, job_card, video)
+        await run_in_threadpool(
+            save_feedback, submission_id, name, division, job_card, video,
+            rating=int(rating) if rating else None, comments=comments, suggestions=suggestions,
+        )
         return {"received": True}
     finally:
         await form.close()

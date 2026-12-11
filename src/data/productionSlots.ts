@@ -51,6 +51,7 @@ export type ProductionSlot = {
   code: string // e.g. "SLOT-101"
   workOrderId?: string // e.g. UUID
   workOrderCode?: string // e.g. "WO-0842"
+  schedulerJobId?: string
   client: string
   title: string
   bay: ProductionBay | string
@@ -73,6 +74,7 @@ export function mapApiSlotToUiSlot(slot: ApiProductionSlot): ProductionSlot {
     code: slot.code,
     workOrderId: slot.work_order_id ?? undefined,
     workOrderCode: slot.work_order_code ?? undefined,
+    schedulerJobId: slot.scheduler_job_id ?? undefined,
     client: slot.client,
     title: slot.title,
     bay: slot.bay,

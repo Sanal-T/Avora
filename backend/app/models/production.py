@@ -133,6 +133,7 @@ class ProductionSlot(Base, TimestampMixin, SoftDeleteMixin):
     code: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
     work_order_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("work_orders.id", ondelete="SET NULL"), nullable=True, index=True)
     work_order_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    scheduler_job_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     client: Mapped[str] = mapped_column(String(200), nullable=False)
     title: Mapped[str] = mapped_column(String(250), nullable=False)
     bay: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
