@@ -11,6 +11,7 @@ from app.models.feedback import Feedback, FeedbackCategory
 from app.models.labour import Worker, LabourRequest, LabourAssignment
 from app.models.communication import Communication, CommunicationMessage
 from app.models.system import AuditLog, Notification, Attachment, SystemSetting
+from app.services.attention import AttentionDate
 from app.models.sync_mirrors import (
     ExternalIdMapping,
     SyncComplaint,

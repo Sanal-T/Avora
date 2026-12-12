@@ -20,16 +20,53 @@ type ApiSummary = {
   trend: string
 }
 
+export type AttentionPriority = 'Critical' | 'High' | 'Upcoming'
+
+export type PriorityCounts = {
+  critical: number
+  high: number
+  upcoming: number
+}
+
 export type ApiSnapshot = {
   active_pipeline_value: string
   open_work_count: number
   needs_attention_count: number
+  attention_counts?: PriorityCounts
 }
 
 export type ApiActionItem = {
+  key: string
+  department_id: string
   title: string
   description: string
-  department_id: string
+  reference: string
+  client: string
+  project: string
+  owner: string
+  status: string
+  enquiry_id: string | null
+  due: string | null
+  opened: string | null
+  priority: AttentionPriority | null
+  date_label: string | null
+  event_date: string | null
+  editable: boolean
+}
+
+export type AttentionItemsResponse = {
+  total: number
+  page: number
+  page_size: number
+  counts: PriorityCounts
+  department_counts: Record<string, number>
+  items: ApiActionItem[]
+  unavailable_sources: string[]
+}
+
+export type AttentionDatesResponse = {
+  items: ApiActionItem[]
+  unavailable_sources: string[]
 }
 
 export type ApiActivityItem = {
@@ -43,6 +80,8 @@ export type DashboardOverviewResponse = {
   departments: Department[]
   snapshot?: ApiSnapshot
   actionItems?: ApiActionItem[]
+  attentionCounts?: PriorityCounts
+  unavailableSources?: string[]
   recentActivities?: ApiActivityItem[]
   /** Per-department detail stats. The live API does not provide these yet, so callers fall back to mock details. */
   details?: Record<string, DepartmentDetail>
@@ -165,7 +204,9 @@ export async function getDashboardOverview({
       source: overview.source || 'database',
       departments: overview.departments.map(toDepartment),
       snapshot: overview.snapshot,
-      actionItems: overview.action_items,
+      actionItems: overview.action_items || [],
+      attentionCounts: overview.attention_counts || overview.snapshot?.attention_counts,
+      unavailableSources: overview.unavailable_sources || [],
       recentActivities: overview.recent_activities,
     }
     overviewCache.set(cacheKey, { data: result, timestamp: Date.now() })
@@ -178,4 +219,54 @@ export async function getDashboardOverview({
   } finally {
     if (inFlightOverviewRequests.get(cacheKey) === fetchPromise) inFlightOverviewRequests.delete(cacheKey)
   }
+}
+
+export async function getAttentionItems({
+  page = 1,
+  pageSize = 25,
+  department,
+  priority,
+  search,
+  signal,
+}: {
+  page?: number
+  pageSize?: number
+  department?: string
+  priority?: string
+  search?: string
+  signal?: AbortSignal
+} = {}): Promise<AttentionItemsResponse> {
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+  })
+  if (department && department !== 'all') params.set('department', department)
+  if (priority && priority !== 'all') params.set('priority', priority)
+  if (search && search.trim()) params.set('search', search.trim())
+  return apiFetch<AttentionItemsResponse>(`/api/dashboard/attention-items?${params.toString()}`, { signal })
+}
+
+export async function getAttentionDates({
+  department,
+  signal,
+}: {
+  department?: string
+  signal?: AbortSignal
+} = {}): Promise<AttentionDatesResponse> {
+  const params = new URLSearchParams()
+  if (department && department !== 'all') params.set('department', department)
+  return apiFetch<AttentionDatesResponse>(
+    `/api/dashboard/attention-dates${params.size ? `?${params.toString()}` : ''}`,
+    { signal },
+  )
+}
+
+export async function saveAttentionDate(
+  recordKey: string,
+  eventDate: string | null,
+): Promise<{ record_key: string; event_date: string | null }> {
+  return apiFetch<{ record_key: string; event_date: string | null }>('/api/dashboard/attention-dates', {
+    method: 'PUT',
+    body: JSON.stringify({ record_key: recordKey, event_date: eventDate || null }),
+  })
 }

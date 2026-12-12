@@ -34,6 +34,8 @@ import {
   type Quotation,
 } from '../../lib/api'
 import { getCachedData, invalidateCache, setCachedData } from '../../lib/cache'
+import { getAttentionDates, saveAttentionDate, type ApiActionItem } from '../../data/dashboardApi'
+import { toast } from '../../lib/toast'
 
 interface DashboardRecord {
   id: string
@@ -99,7 +101,7 @@ export function DepartmentDashboardPage({
   onOpenCreate: () => void
 }) {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const meta = DEPARTMENT_META[departmentId]
   const Icon = meta.icon
 
@@ -121,7 +123,10 @@ export function DepartmentDashboardPage({
 
   const [records, setRecords] = useState<DashboardRecord[]>(initialRecords?.records || [])
   const [rawQuotations, setRawQuotations] = useState<Quotation[]>(initialRecords?.rawQuotations || [])
-  const [quotationTab, setQuotationTab] = useState<'overview' | 'follow_up' | 'sent_to_production'>('overview')
+  const [quotationTab, setQuotationTab] = useState<'overview' | 'follow_up' | 'sent_to_production'>(() => {
+    const t = searchParams.get('tab')
+    return t === 'follow_up' || t === 'sent_to_production' ? t : 'overview'
+  })
   const [productionEnquiries, setProductionEnquiries] = useState<ConfirmedProductionRecord[]>([])
   const [loadingProductionEnquiries, setLoadingProductionEnquiries] = useState(false)
   const [productionEnquiryError, setProductionEnquiryError] = useState(false)
@@ -133,7 +138,8 @@ export function DepartmentDashboardPage({
   )
   const [rawProduction, setRawProduction] = useState<any[]>(initialRecords?.rawProduction || [])
   const [workflowProduction, setWorkflowProduction] = useState(initialRecords?.workflowProduction)
-  const [productionTab, setProductionTab] = useState<'overview' | 'calendar'>('overview')
+  const productionTab = searchParams.get('tab') === 'calendar' ? 'calendar' : 'overview'
+  const [scheduleDate, setScheduleDate] = useState('')
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date())
   const showProductionCalendar = departmentId === 'production' && productionTab === 'calendar'
   const [calendarJobs, setCalendarJobs] = useState<ConfirmedProductionRecord[]>([])
@@ -148,10 +154,55 @@ export function DepartmentDashboardPage({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [selectedFilter, setSelectedFilter] = useState<string>(() => searchParams.get('status') || 'all')
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '')
+  const [attentionDates, setAttentionDates] = useState<ApiActionItem[]>([])
+  const [savingAttentionKey, setSavingAttentionKey] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const pageSize = 10
   const handledRefreshRef = useRef(0)
+
+  useEffect(() => {
+    const q = searchParams.get('search')
+    if (q !== null) {
+      setSearchQuery(q)
+      setPage(1)
+    }
+    const t = searchParams.get('tab')
+    if (departmentId === 'quotations' && (t === 'overview' || t === 'follow_up' || t === 'sent_to_production')) {
+      setQuotationTab(t)
+    }
+  }, [searchParams, departmentId])
+
+  useEffect(() => {
+    if (departmentId !== 'designs' && departmentId !== 'quotations') {
+      setAttentionDates([])
+      return
+    }
+    const controller = new AbortController()
+    getAttentionDates({ department: departmentId, signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) setAttentionDates(res.items)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAttentionDates([])
+      })
+    return () => controller.abort()
+  }, [departmentId, refreshTrigger])
+
+  const handleSaveAttentionDate = async (recordKey: string, nextDate: string) => {
+    setSavingAttentionKey(recordKey)
+    try {
+      await saveAttentionDate(recordKey, nextDate || null)
+      setAttentionDates((prev) =>
+        prev.map((item) => (item.key === recordKey ? { ...item, event_date: nextDate || null } : item)),
+      )
+      toast.success('Date saved', nextDate ? `Updated to ${nextDate}` : 'Date cleared')
+    } catch (err: unknown) {
+      toast.error('Unable to save date', err instanceof Error ? err.message : 'Permission denied')
+    } finally {
+      setSavingAttentionKey(null)
+    }
+  }
 
   useEffect(() => {
     if (!showProductionCalendar) return
@@ -185,7 +236,7 @@ export function DepartmentDashboardPage({
     setProductionEnquiryError(false)
     setProductionEnquiries([])
 
-    productionApi.listConfirmedWork(dateFrom, dateTo)
+    productionApi.listConfirmedWork()
       .then((items) => {
         if (active) {
           setProductionEnquiries(items.filter((item) =>
@@ -201,7 +252,7 @@ export function DepartmentDashboardPage({
       })
 
     return () => { active = false }
-  }, [showSentToProduction, dateFrom, dateTo, refreshTrigger])
+  }, [showSentToProduction, refreshTrigger])
 
   const sentToProductionRows = useMemo(() => {
     if (!showSentToProduction) return []
@@ -642,7 +693,7 @@ export function DepartmentDashboardPage({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setProductionTab(tab.id as any)}
+              onClick={() => setSearchParams(tab.id === 'calendar' ? { tab: 'calendar' } : {})}
               className={cn(
                 'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
                 productionTab === tab.id
@@ -703,7 +754,7 @@ export function DepartmentDashboardPage({
                   <div>
                     <h3 className="text-sm font-semibold text-foreground">Production Calendar</h3>
                     <p className="text-xs text-muted-foreground">
-                      Production slots and work orders for {monthLabel}.
+                      Job cards show when work was confirmed. Select a day to schedule production.
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -711,7 +762,7 @@ export function DepartmentDashboardPage({
                       variant="outline"
                       size="sm"
                       className="h-7 px-2 text-xs"
-                      onClick={() => setCalendarMonth(new Date(year, month - 1, 1))}
+                      onClick={() => { setScheduleDate(''); setCalendarMonth(new Date(year, month - 1, 1)) }}
                     >
                       <ChevronLeft className="size-3.5" />
                     </Button>
@@ -720,7 +771,7 @@ export function DepartmentDashboardPage({
                       variant="outline"
                       size="sm"
                       className="h-7 px-2 text-xs"
-                      onClick={() => setCalendarMonth(new Date(year, month + 1, 1))}
+                      onClick={() => { setScheduleDate(''); setCalendarMonth(new Date(year, month + 1, 1)) }}
                     >
                       <ChevronRight className="size-3.5" />
                     </Button>
@@ -728,7 +779,7 @@ export function DepartmentDashboardPage({
                       variant="outline"
                       size="sm"
                       className="h-7 px-2.5 text-xs ml-1"
-                      onClick={() => setCalendarMonth(new Date())}
+                      onClick={() => { setScheduleDate(''); setCalendarMonth(new Date()) }}
                     >
                       Today
                     </Button>
@@ -750,6 +801,7 @@ export function DepartmentDashboardPage({
                     const daySlots = isCurrentMonth
                       ? calendarSlots.filter((slot) => cellDate >= slot.startDate && cellDate <= slot.endDate)
                       : []
+                    const dayJobs = isCurrentMonth ? calendarJobs.filter((job) => job.job_card_date === cellDate) : []
                     const dayOrders = isCurrentMonth
                       ? rawProduction.filter((wo) => {
                           if (daySlots.some((slot) => slot.workOrderId === wo.id)) return false
@@ -769,10 +821,26 @@ export function DepartmentDashboardPage({
                           cellDate === todayIso && 'bg-primary/5',
                         )}
                       >
-                        <span className={cn('text-[11px] font-mono', cellDate === todayIso && 'font-bold text-primary')}>
-                          {isCurrentMonth ? dayNum : ''}
-                        </span>
+                        {isCurrentMonth && (
+                          <button
+                            type="button"
+                            aria-label={`Choose ${cellDate} for scheduling`}
+                            aria-pressed={scheduleDate === cellDate}
+                            className={cn('self-start rounded px-1 font-mono text-[11px] hover:bg-muted', cellDate === todayIso && 'font-bold text-primary', scheduleDate === cellDate && 'bg-primary text-primary-foreground')}
+                            onClick={() => {
+                              setScheduleDate(cellDate)
+                              document.getElementById('production-job-queue')?.focus()
+                            }}
+                          >
+                            {dayNum}
+                          </button>
+                        )}
                         <div className="flex flex-col gap-1 overflow-y-auto">
+                          {dayJobs.map((job) => (
+                            <span key={job.id} className="rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] text-blue-400 break-words">
+                              Job card · {job.project_name?.trim() || job.job_card_no || job.client_name}
+                            </span>
+                          ))}
                           {daySlots.map((slot) => (
                             <button
                               key={slot.id}
@@ -806,7 +874,8 @@ export function DepartmentDashboardPage({
                     )
                   })}
                 </div>
-                <div className="space-y-3 border-t border-border pt-4">
+                <div id="production-job-queue" tabIndex={-1} className="space-y-3 border-t border-border pt-4">
+                  {scheduleDate && <p className="text-xs">Choose a job to schedule on {scheduleDate}. <button type="button" className="text-primary underline" onClick={() => setScheduleDate('')}>Clear date</button></p>}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold">Unscheduled jobs{calendarLoading || calendarError ? '' : ` (${unscheduledCount})`}</h3>
                     <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -841,9 +910,11 @@ export function DepartmentDashboardPage({
                 <AllocateSlotModal
                   open={!!selectedCalendarJob || !!editingCalendarSlot}
                   schedulerJob={selectedCalendarJob}
+                  preselectedDate={scheduleDate || undefined}
                   existingSlot={editingCalendarSlot}
                   onClose={() => { setSelectedCalendarJob(undefined); setEditingCalendarSlot(null) }}
                   onSaveSuccess={(slot) => {
+                    setScheduleDate('')
                     const [slotYear, slotMonth] = slot.startDate.split('-').map(Number)
                     setCalendarMonth(new Date(slotYear, slotMonth - 1, 1))
                     setCalendarSlots((previous) => [...previous.filter((item) => item.id !== slot.id), slot])
@@ -1038,7 +1109,7 @@ export function DepartmentDashboardPage({
                     <td colSpan={4} className="py-4 text-center text-muted-foreground">
                       {refreshingRecords ? 'Loading production records…'
                         : loadError || productionEnquiryError ? 'Production records could not be fully loaded.'
-                        : 'No records sent to production in this date range.'}
+                        : 'No records sent to production.'}
                     </td>
                   </tr>
                 )}
@@ -1337,6 +1408,72 @@ export function DepartmentDashboardPage({
         </Card>
       </div>
         </>
+      )}
+
+      {(departmentId === 'designs' || (departmentId === 'quotations' && (quotationTab === 'overview' || quotationTab === 'follow_up'))) && attentionDates.length > 0 && (
+        <Card className="p-5 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">
+              {departmentId === 'designs' ? 'Design Customer Approval Dates' : 'Quotation Follow-up Activity Dates'}
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              {departmentId === 'designs'
+                ? 'Records awaiting customer design approval. Authorised staff can record when approval was requested.'
+                : 'Quotations awaiting follow-up. Authorised staff can record the last sent or contacted date.'}
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-border text-muted-foreground">
+                  <th className="py-2 pr-3 font-semibold whitespace-nowrap">Reference</th>
+                  <th className="py-2 px-3 font-semibold">Client / Project</th>
+                  <th className="py-2 px-3 font-semibold whitespace-nowrap">Status</th>
+                  <th className="py-2 pl-3 font-semibold whitespace-nowrap">
+                    {attentionDates[0]?.date_label || 'Activity date'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {attentionDates.map((item) => (
+                  <tr key={item.key} className="hover:bg-muted/30">
+                    <td className="py-2 pr-3 font-mono font-semibold text-primary whitespace-nowrap">
+                      {item.enquiry_id ? (
+                        <a
+                          href={schedulerEnquiryUrl(item.enquiry_id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="hover:underline"
+                        >
+                          {item.reference} <ArrowUpRight className="inline size-3" />
+                        </a>
+                      ) : (
+                        item.reference
+                      )}
+                    </td>
+                    <td className="py-2 px-3">
+                      <span className="font-medium text-foreground">{item.client || '—'}</span>
+                      {item.project && (
+                        <span className="text-muted-foreground"> · {item.project}</span>
+                      )}
+                    </td>
+                    <td className="py-2 px-3 text-muted-foreground whitespace-nowrap">{item.status || '—'}</td>
+                    <td className="py-2 pl-3 whitespace-nowrap">
+                      <input
+                        type="date"
+                        aria-label={`${item.date_label || 'Activity date'} for ${item.reference}`}
+                        value={item.event_date || ''}
+                        disabled={!item.editable || savingAttentionKey === item.key}
+                        onChange={(e) => handleSaveAttentionDate(item.key, e.target.value)}
+                        className="h-7 rounded border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       )}
     </PageContainer>
   )

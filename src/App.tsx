@@ -140,6 +140,7 @@ function AppShellInner({
               />
             }
           />
+          <Route path="/production/calendar" element={<Navigate to="/production?tab=calendar" replace />} />
           <Route path="/production/list" element={<ProductionListPage />} />
 
           <Route

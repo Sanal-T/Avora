@@ -9,7 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import get_current_active_user, get_db, require_roles
-from app.api.routes.accounts import FINANCE_VIEW_ROLES
+from app.api.routes.accounts import FINANCE_EDIT_ROLES, FINANCE_VIEW_ROLES
 from app.models.auth import Department, User
 from app.models.customer import Customer
 from app.models.design import Design
@@ -30,6 +30,11 @@ from app.services import (
     project_service,
     quotation_service,
 )
+from app.services.attention import (
+    ActionItem as AttentionActionItem,
+    collect as collect_attention,
+    save_attention_date,
+)
 
 router = APIRouter()
 
@@ -48,6 +53,12 @@ class DepartmentSummary(BaseModel):
     trend: str
 
 
+class PriorityCounts(BaseModel):
+    critical: int = 0
+    high: int = 0
+    upcoming: int = 0
+
+
 class ActionItem(BaseModel):
     title: str
     description: str
@@ -64,6 +75,7 @@ class OverallBusinessSnapshot(BaseModel):
     active_pipeline_value: str
     open_work_count: int
     needs_attention_count: int
+    attention_counts: PriorityCounts = PriorityCounts()
 
 
 class DashboardOverview(BaseModel):
@@ -72,8 +84,30 @@ class DashboardOverview(BaseModel):
     date_to: date | None
     snapshot: OverallBusinessSnapshot
     departments: list[DepartmentSummary]
-    action_items: list[ActionItem]
+    action_items: list[AttentionActionItem]
+    attention_counts: PriorityCounts = PriorityCounts()
+    unavailable_sources: list[str] = []
     recent_activities: list[ActivityItem]
+
+
+class AttentionItemsResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    counts: PriorityCounts
+    department_counts: dict[str, int]
+    items: list[AttentionActionItem]
+    unavailable_sources: list[str] = []
+
+
+class AttentionDatesResponse(BaseModel):
+    items: list[AttentionActionItem]
+    unavailable_sources: list[str] = []
+
+
+class AttentionDateUpdate(BaseModel):
+    record_key: str
+    event_date: date | None = None
 
 
 def _format_inr(amount: Decimal) -> str:
@@ -251,38 +285,10 @@ def build_department_summaries_with_data(
     return summaries, raw_data
 
 
-def build_action_items(db: Session, prod_summary: Any = None, q_summary: Any = None) -> list[ActionItem]:
-    actions: list[ActionItem] = []
-    # Delayed work orders (use precomputed summary if provided)
-    if prod_summary is None:
-        prod_summary = production_service.get_production_summary(db)
-    delayed_wo = prod_summary.delayed_work_orders
-    if delayed_wo > 0:
-        actions.append(ActionItem(title=f"{delayed_wo} delayed work orders", description="Review production schedules & resources", department_id="production"))
-
-    # Quotation follow-ups due (reuse precomputed q_summary if provided)
-    if q_summary is not None:
-        pending_follow_ups = q_summary.pending_follow_ups
-    else:
-        pending_follow_ups = (
-            db.query(func.count(QuotationFollowUp.id))
-            .join(Quotation, QuotationFollowUp.quotation_id == Quotation.id)
-            .filter(Quotation.is_deleted == False, QuotationFollowUp.is_completed == False)
-            .scalar()
-            or 0
-        )
-    if pending_follow_ups > 0:
-        actions.append(ActionItem(title=f"{pending_follow_ups} quotations need follow-up", description="Contact clients on awaiting proposals", department_id="quotations"))
-
-    # Pending designs in single-scalar query
-    pending_designs = db.query(func.count(Design.id)).filter(Design.is_deleted == False, Design.status.in_(["Not Started", "Revision Required"])).scalar() or 0
-    if pending_designs > 0:
-        actions.append(ActionItem(title=f"{pending_designs} designs awaiting action", description="Assign designers or review revisions", department_id="designs"))
-
-    if not actions:
-        actions.append(ActionItem(title="All operations on schedule", description="No urgent bottlenecks detected", department_id="enquiries"))
-
-    return actions
+def build_action_items(db: Session, current_user: User | None = None) -> list[AttentionActionItem]:
+    if current_user is None:
+        return []
+    return collect_attention(db, current_user, FINANCE_VIEW_ROLES, FINANCE_EDIT_ROLES).ordered()
 
 
 def _format_time_ago(dt: datetime | None) -> str:
@@ -469,7 +475,14 @@ def get_overview(
         date_to,
         include_accounts=_has_finance_view_access(current_user),
     )
-    action_items = build_action_items(db, prod_summary=raw_data.get("production"), q_summary=raw_data.get("quotations"))
+    attention_queue = collect_attention(db, current_user, FINANCE_VIEW_ROLES, FINANCE_EDIT_ROLES)
+    ordered_alerts = attention_queue.ordered()
+    raw_counts = attention_queue.counts()
+    priority_counts = PriorityCounts(
+        critical=raw_counts["Critical"],
+        high=raw_counts["High"],
+        upcoming=raw_counts["Upcoming"],
+    )
     activities = build_recent_activities(db)
 
     # Compute overall snapshot directly from already-calculated department summaries (ZERO duplicate queries!)
@@ -480,7 +493,8 @@ def get_overview(
     snapshot = OverallBusinessSnapshot(
         active_pipeline_value=_format_inr(q_summary.total_value),
         open_work_count=prod_summary.active_work_orders + des_summary.in_progress_designs + q_summary.pending_quotations,
-        needs_attention_count=prod_summary.delayed_work_orders + q_summary.pending_follow_ups,
+        needs_attention_count=sum(raw_counts.values()),
+        attention_counts=priority_counts,
     )
 
     return DashboardOverview(
@@ -489,9 +503,104 @@ def get_overview(
         date_to=date_to,
         snapshot=snapshot,
         departments=summaries,
-        action_items=action_items,
+        action_items=ordered_alerts[:5],
+        attention_counts=priority_counts,
+        unavailable_sources=attention_queue.unavailable_sources,
         recent_activities=activities,
     )
+
+
+@router.get("/attention-items", response_model=AttentionItemsResponse)
+def get_attention_items(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=200),
+    department: str | None = None,
+    priority: str | None = None,
+    search: str | None = None,
+) -> AttentionItemsResponse:
+    attention_queue = collect_attention(db, current_user, FINANCE_VIEW_ROLES, FINANCE_EDIT_ROLES)
+    dept_filter = department.strip().lower() if department and department.strip() else None
+    if dept_filter and dept_filter != "all" and not attention_queue.can_view_department(dept_filter):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Operation not permitted for department: {dept_filter}",
+        )
+
+    prio_filter = priority.strip().lower() if priority and priority.strip() else None
+    search_term = search.strip().lower() if search and search.strip() else None
+
+    items = attention_queue.ordered()
+    if dept_filter and dept_filter != "all":
+        items = [item for item in items if item.department_id == dept_filter]
+    if prio_filter and prio_filter != "all":
+        items = [item for item in items if (item.priority or "").lower() == prio_filter]
+    if search_term:
+        items = [
+            item
+            for item in items
+            if any(
+                search_term in (value or "").lower()
+                for value in (
+                    item.reference,
+                    item.client,
+                    item.project,
+                    item.title,
+                    item.description,
+                    item.owner,
+                    item.department_id,
+                    item.status,
+                )
+            )
+        ]
+
+    raw_counts = attention_queue.counts()
+    priority_counts = PriorityCounts(
+        critical=raw_counts["Critical"],
+        high=raw_counts["High"],
+        upcoming=raw_counts["Upcoming"],
+    )
+    start = (page - 1) * page_size
+    return AttentionItemsResponse(
+        total=len(items),
+        page=page,
+        page_size=page_size,
+        counts=priority_counts,
+        department_counts=attention_queue.department_counts(),
+        items=items[start : start + page_size],
+        unavailable_sources=attention_queue.unavailable_sources,
+    )
+
+
+@router.get("/attention-dates", response_model=AttentionDatesResponse)
+def get_attention_dates(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    department: str | None = None,
+) -> AttentionDatesResponse:
+    attention_queue = collect_attention(db, current_user, FINANCE_VIEW_ROLES, FINANCE_EDIT_ROLES)
+    dept_filter = department.strip().lower() if department and department.strip() else None
+    if dept_filter and dept_filter != "all" and not attention_queue.can_view_department(dept_filter):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Operation not permitted for department: {dept_filter}",
+        )
+    records = list(attention_queue.records.values())
+    if dept_filter and dept_filter != "all":
+        records = [item for item in records if item.department_id == dept_filter]
+    records.sort(key=lambda item: (item.event_date is not None, item.event_date or date.max, item.reference, item.key))
+    return AttentionDatesResponse(items=records, unavailable_sources=attention_queue.unavailable_sources)
+
+
+@router.put("/attention-dates")
+def upsert_attention_date(
+    payload: AttentionDateUpdate,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_active_user)],
+):
+    saved = save_attention_date(db, payload.record_key, payload.event_date, current_user, FINANCE_EDIT_ROLES)
+    return {"record_key": payload.record_key, "event_date": saved}
 
 
 @router.get("/{department_id}/summary", response_model=DepartmentSummary)

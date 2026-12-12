@@ -26,7 +26,9 @@ import { Alert } from '../../components/ui/Feedback'
 import { ActivityTimeline } from '../../components/shared/ActivityTimeline'
 import { DEPARTMENT_META, DEPARTMENT_ORDER, type DepartmentId } from '../../lib/departments'
 import type { Department, RangeKey } from '../../data/dashboard'
-import type { DashboardOverviewResponse } from '../../data/dashboardApi'
+import type { AttentionPriority, DashboardOverviewResponse } from '../../data/dashboardApi'
+import { UrgentAttentionModal } from './UrgentAttentionModal'
+import { formatOverdueDuration, getAttentionRecordPath } from '../../lib/attentionNavigation'
 import { cn } from '../../lib/cn'
 
 const icons: Record<string, LucideIcon> = {
@@ -83,6 +85,7 @@ export const MainDashboard = memo(function MainDashboard({
 }) {
   const navigate = useNavigate()
   const [urgentModalOpen, setUrgentModalOpen] = useState(false)
+  const [urgentInitialPriority, setUrgentInitialPriority] = useState<'all' | AttentionPriority>('all')
   const { theme } = useTheme()
   const cardBgDark = '#0f0f13'
   const cardBgDarkAlt = '#0d0d12'
@@ -95,6 +98,12 @@ export const MainDashboard = memo(function MainDashboard({
     open_work_count: 0,
     needs_attention_count: 0,
   }
+  const attentionCounts = overview.attentionCounts || snapshot.attention_counts || {
+    critical: 0,
+    high: 0,
+    upcoming: 0,
+  }
+  const unavailableSources = overview.unavailableSources || []
 
   // Summary Strip KPIs derived from live PostgreSQL database
   const quotationDept = overview.departments?.find((d) => d.id === 'quotations')
@@ -165,6 +174,12 @@ export const MainDashboard = memo(function MainDashboard({
         }
       />
 
+      {unavailableSources.length > 0 && (
+        <Alert tone="warning" action={<Button size="sm" variant="outline" onClick={() => onRefresh(true)}>Retry</Button>}>
+          Live data unavailable for: <strong>{unavailableSources.join(', ')}</strong>. Some alerts or totals may be incomplete.
+        </Alert>
+      )}
+
       {/* Top Executive KPI Ribbon */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {companyKpis.map((kpi) => {
@@ -187,6 +202,7 @@ export const MainDashboard = memo(function MainDashboard({
               fillOpacity={0.25}
               onClick={() => {
                 if (kpi.label === 'Urgent Attention Items') {
+                  setUrgentInitialPriority('all')
                   setUrgentModalOpen(true)
                 } else {
                   navigate(kpi.to)
@@ -225,9 +241,46 @@ export const MainDashboard = memo(function MainDashboard({
                 {kpi.value}
               </p>
 
-              <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground">
-                <span>{kpi.sub}</span>
-                <span className="font-mono text-[10px] text-muted-foreground/70">PGSQL</span>
+              <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                {isDanger ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setUrgentInitialPriority('Critical')
+                        setUrgentModalOpen(true)
+                      }}
+                      className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-red-500/15 text-red-500 hover:bg-red-500/25"
+                    >
+                      Critical {attentionCounts.critical}
+                    </span>
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setUrgentInitialPriority('High')
+                        setUrgentModalOpen(true)
+                      }}
+                      className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-orange-500/15 text-orange-500 hover:bg-orange-500/25"
+                    >
+                      High {attentionCounts.high}
+                    </span>
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setUrgentInitialPriority('Upcoming')
+                        setUrgentModalOpen(true)
+                      }}
+                      className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-yellow-500/15 text-yellow-500 hover:bg-yellow-500/25"
+                    >
+                      Upcoming {attentionCounts.upcoming}
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <span>{kpi.sub}</span>
+                    <span className="font-mono text-[10px] text-muted-foreground/70">PGSQL</span>
+                  </>
+                )}
               </div>
             </BorderGlow>
           )
@@ -345,14 +398,27 @@ export const MainDashboard = memo(function MainDashboard({
           fillOpacity={0.15}
           className="p-5 shadow-card [&>.border-glow-inner]:overflow-visible"
         >
-          <div className="flex items-center justify-between border-b border-border pb-3">
+          <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
             <div>
               <h3 className="text-sm font-bold text-foreground">Operational Attention Required</h3>
-              <p className="text-xs text-muted-foreground">Follow-ups, approvals, and bottleneck tasks</p>
+              <p className="text-xs text-muted-foreground">Five highest-priority alerts across all departments</p>
             </div>
-            <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-bold text-danger">
-              {actions.length} items
-            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-bold text-danger tabular-nums">
+                {snapshot.needs_attention_count ?? actions.length} items
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => {
+                  setUrgentInitialPriority('all')
+                  setUrgentModalOpen(true)
+                }}
+              >
+                View all
+              </Button>
+            </div>
           </div>
 
           <div className="divide-y divide-border/60 mt-1">
@@ -363,26 +429,56 @@ export const MainDashboard = memo(function MainDashboard({
                 <p className="text-xs text-muted-foreground">No critical bottlenecks pending at this moment.</p>
               </div>
             ) : (
-              actions.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center justify-between py-3.5 group cursor-pointer hover:bg-muted/40 -mx-5 px-5 transition-colors"
-                  onClick={() => navigate(`/${item.department_id}`)}
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="mt-0.5 grid size-7 place-items-center rounded-lg bg-warning-soft text-warning shrink-0">
-                      <AlertTriangle className="size-3.5" />
+              actions.slice(0, 5).map((item) => {
+                const prio = item.priority || 'High'
+                const deptLabel = DEPARTMENT_META[item.department_id as DepartmentId]?.label || item.department_id
+                return (
+                  <div
+                    key={item.key || `${item.department_id}-${item.reference}-${item.title}`}
+                    className="flex items-center justify-between gap-3 py-3.5 group cursor-pointer hover:bg-muted/40 -mx-5 px-5 transition-colors"
+                    onClick={() => navigate(getAttentionRecordPath(item))}
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div
+                        className={cn(
+                          'mt-0.5 grid size-7 place-items-center rounded-lg shrink-0',
+                          prio === 'Critical'
+                            ? 'bg-red-500/15 text-red-500'
+                            : prio === 'High'
+                              ? 'bg-orange-500/15 text-orange-500'
+                              : 'bg-yellow-500/15 text-yellow-500',
+                        )}
+                      >
+                        <AlertTriangle className="size-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors">
+                            {item.title}
+                          </p>
+                          <span
+                            className={cn(
+                              'rounded px-1.5 py-0.5 text-[10px] font-semibold',
+                              prio === 'Critical'
+                                ? 'bg-red-500/15 text-red-500'
+                                : prio === 'High'
+                                  ? 'bg-orange-500/15 text-orange-500'
+                                  : 'bg-yellow-500/15 text-yellow-500',
+                            )}
+                          >
+                            {prio}
+                          </span>
+                          <span className="text-[10px] font-medium text-muted-foreground">
+                            {deptLabel} · {formatOverdueDuration(item)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground truncate mt-0.5">{item.description}</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors">
-                        {item.title}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground line-clamp-1">{item.description}</p>
-                    </div>
+                    <ChevronRight className="size-4 text-muted-foreground group-hover:text-foreground transition-transform group-hover:translate-x-0.5 shrink-0" />
                   </div>
-                  <ChevronRight className="size-4 text-muted-foreground group-hover:text-foreground transition-transform group-hover:translate-x-0.5 shrink-0" />
-                </div>
-              ))
+                )
+              })
             )}
           </div>
         </BorderGlow>
@@ -414,57 +510,13 @@ export const MainDashboard = memo(function MainDashboard({
         </BorderGlow>
       </div>
 
-      {urgentModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
-          onClick={() => setUrgentModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-xl border border-border bg-card p-5 shadow-float space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="size-4 text-danger" />
-                <h3 className="text-sm font-semibold text-foreground">
-                  Urgent Attention Items ({actions.length})
-                </h3>
-              </div>
-              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setUrgentModalOpen(false)}>
-                Close
-              </Button>
-            </div>
-            <div className="divide-y divide-border max-h-[60vh] overflow-y-auto">
-              {actions.length === 0 ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">No urgent attention items.</p>
-              ) : (
-                actions.map((item, idx) => (
-                  <div key={idx} className="py-3 flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-semibold text-foreground">{item.title}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">{item.description}</p>
-                      <span className="inline-block mt-1 text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                        {item.department_id}
-                      </span>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7 text-xs shrink-0"
-                      onClick={() => {
-                        setUrgentModalOpen(false)
-                        navigate(`/${item.department_id}`)
-                      }}
-                    >
-                      Open
-                    </Button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <UrgentAttentionModal
+        open={urgentModalOpen}
+        onClose={() => setUrgentModalOpen(false)}
+        initialPriority={urgentInitialPriority}
+        initialCounts={attentionCounts}
+        initialUnavailableSources={unavailableSources}
+      />
     </PageContainer>
   )
 })

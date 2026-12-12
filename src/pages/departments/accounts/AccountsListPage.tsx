@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { RefreshCw } from 'lucide-react'
 import { PageContainer, PageHeader } from '../../../components/shared/PageHeader'
 import { Card } from '../../../components/ui/Card'
@@ -18,7 +19,14 @@ const financeAmount = new Intl.NumberFormat('en-IN', { style: 'currency', curren
 
 export function AccountsListPage({ rangeId }: { rangeId: RangeKey }) {
   const { dateFrom, dateTo } = rangeDates(rangeId)
-  const [view, setView] = useState<SchedulerLedger>('billing')
+  const [searchParams] = useSearchParams()
+  const paramLedger = searchParams.get('ledger')
+  const initialLedger: SchedulerLedger =
+    paramLedger === 'purchases' || paramLedger === 'work-confirmed' || paramLedger === 'billing'
+      ? paramLedger
+      : 'billing'
+  const [view, setView] = useState<SchedulerLedger>(initialLedger)
+  const initialSearch = searchParams.get('search') || ''
   const [schedulerRefresh, setSchedulerRefresh] = useState(0)
   const [summary, setSummary] = useState<{ payables: number; receivables: number; purchases: number; confirmed: number } | null>(null)
   const [summaryError, setSummaryError] = useState(false)
@@ -105,7 +113,7 @@ export function AccountsListPage({ rangeId }: { rangeId: RangeKey }) {
           </Button>
         )}
       </div>
-      <SchedulerLedgerTable key={view} ledger={view} refresh={schedulerRefresh} dateFrom={dateFrom} dateTo={dateTo} />
+      <SchedulerLedgerTable key={view} ledger={view} refresh={schedulerRefresh} dateFrom={dateFrom} dateTo={dateTo} initialSearch={initialSearch} />
     </PageContainer>
   )
 }

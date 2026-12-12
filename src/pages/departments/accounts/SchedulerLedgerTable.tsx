@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { Card } from '../../../components/ui/Card'
 import { accountsApi, type SchedulerLedger, type SchedulerLedgerEntry } from '../../../lib/api'
+import { getAttentionDates, saveAttentionDate, type ApiActionItem } from '../../../data/dashboardApi'
+import { toast } from '../../../lib/toast'
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const formatAmount = (value: string | null) => value === null ? '—' : money.format(Number(value))
@@ -15,14 +17,17 @@ const STATUS_LABELS: Record<string, string> = {
   paid: 'Paid',
 }
 
-export function SchedulerLedgerTable({ ledger, refresh, dateFrom, dateTo }: {
-  ledger: SchedulerLedger; refresh: number; dateFrom?: string; dateTo?: string
+export function SchedulerLedgerTable({ ledger, refresh, dateFrom, dateTo, initialSearch = '' }: {
+  ledger: SchedulerLedger; refresh: number; dateFrom?: string; dateTo?: string; initialSearch?: string
 }) {
   const [items, setItems] = useState<SchedulerLedgerEntry[] | null>(null)
   const [error, setError] = useState('')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch)
+  const [dueDates, setDueDates] = useState<Record<string, ApiActionItem>>({})
+  const [savingKey, setSavingKey] = useState<string | null>(null)
   const isPurchases = ledger === 'purchases'
   const isBilling = ledger === 'billing'
+  const isWorkConfirmed = ledger === 'work-confirmed'
 
   useEffect(() => {
     const request = new AbortController()
@@ -35,8 +40,37 @@ export function SchedulerLedgerTable({ ledger, refresh, dateFrom, dateTo }: {
       .catch((err: unknown) => {
         if (!request.signal.aborted) setError(err instanceof Error ? err.message : 'Could not load Scheduler accounts.')
       })
+    if (isWorkConfirmed) {
+      getAttentionDates({ department: 'accounts', signal: request.signal })
+        .then((res) => {
+          if (request.signal.aborted) return
+          const map: Record<string, ApiActionItem> = {}
+          for (const entry of res.items) map[entry.key] = entry
+          setDueDates(map)
+        })
+        .catch(() => {})
+    }
     return () => request.abort()
-  }, [ledger, refresh, dateFrom, dateTo])
+  }, [ledger, refresh, dateFrom, dateTo, isWorkConfirmed])
+
+  const handleDueDateChange = async (recordKey: string, nextDate: string) => {
+    setSavingKey(recordKey)
+    try {
+      await saveAttentionDate(recordKey, nextDate || null)
+      setDueDates((prev) => ({
+        ...prev,
+        [recordKey]: {
+          ...prev[recordKey],
+          event_date: nextDate || null,
+        },
+      }))
+      toast.success('Payment due date saved', nextDate ? `Set to ${nextDate}` : 'Date cleared')
+    } catch (err: unknown) {
+      toast.error('Failed to save due date', err instanceof Error ? err.message : 'Permission denied')
+    } finally {
+      setSavingKey(null)
+    }
+  }
 
   const term = search.trim().toLowerCase()
   const rows = (items || []).filter((row) => !term || [row.reference, row.document_number, row.party_name, row.description, row.status]
@@ -71,7 +105,7 @@ export function SchedulerLedgerTable({ ledger, refresh, dateFrom, dateTo }: {
                 <th className="px-4 py-3">{isPurchases ? 'Vendor / Item' : 'Customer / Project'}</th>
                 <th className="px-4 py-3">{isPurchases ? 'Vendor invoice' : isBilling ? 'Document number' : 'Quotation'}</th>
                 <th className="px-4 py-3">{isPurchases || isBilling ? 'Bill date' : 'Job card date'}</th>
-                {isPurchases && <th className="px-4 py-3">Due date</th>}
+                {(isPurchases || isWorkConfirmed) && <th className="px-4 py-3">Due date</th>}
                 <th className="px-4 py-3 text-right">{isPurchases || isBilling ? 'Amount' : 'Quote amount'}</th>
                 {!isBilling && <th className="px-4 py-3 text-right">{isPurchases ? 'Paid' : 'Advance received'}</th>}
                 {!isBilling && <th className="px-4 py-3 text-right">Balance</th>}
@@ -98,6 +132,27 @@ export function SchedulerLedgerTable({ ledger, refresh, dateFrom, dateTo }: {
                   <td className="px-4 py-3">{row.document_number || '—'}</td>
                   <td className="whitespace-nowrap px-4 py-3">{row.record_date || '—'}</td>
                   {isPurchases && <td className="whitespace-nowrap px-4 py-3">{row.due_date || '—'}</td>}
+                  {isWorkConfirmed && (() => {
+                    const key = `work-confirmed:${row.id}`
+                    const meta = dueDates[key]
+                    const isUnsettled = (Number(row.balance) || 0) > 0 && !['paid', 'settled', 'cancelled', 'fully paid'].includes((row.status || '').toLowerCase())
+                    return (
+                      <td className="whitespace-nowrap px-4 py-3">
+                        {meta?.editable && isUnsettled ? (
+                          <input
+                            type="date"
+                            aria-label={`Customer payment due date for ${row.reference || row.id}`}
+                            value={meta.event_date || ''}
+                            disabled={savingKey === key}
+                            onChange={(e) => handleDueDateChange(key, e.target.value)}
+                            className="h-7 rounded border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                          />
+                        ) : (
+                          <span>{meta?.event_date || row.due_date || '—'}</span>
+                        )}
+                      </td>
+                    )
+                  })()}
                   <td className="px-4 py-3 text-right tabular-nums">{formatAmount(row.amount)}</td>
                   {!isBilling && <td className="px-4 py-3 text-right tabular-nums">{formatAmount(row.paid)}</td>}
                   {!isBilling && <td className="px-4 py-3 text-right font-medium tabular-nums">{formatAmount(row.balance)}</td>}

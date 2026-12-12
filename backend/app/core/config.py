@@ -1,7 +1,7 @@
 import os
 from functools import lru_cache
 from pathlib import Path
-from pydantic import SecretStr, model_validator
+from pydantic import PositiveInt, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _backend_dir = Path(__file__).resolve().parent.parent.parent
@@ -14,6 +14,11 @@ _env_files = [
 
 
 class Settings(BaseSettings):
+    attention_enquiry_hours: PositiveInt = 48
+    attention_approval_days: PositiveInt = 3
+    attention_follow_up_days: PositiveInt = 3
+    attention_handoff_days: PositiveInt = 2
+    attention_upcoming_hours: PositiveInt = 24
     app_name: str = "Avora ERP API"
     app_env: str = "development"
     # Primary production LAN database (Avora LAN DB)
