@@ -285,10 +285,16 @@ def build_department_summaries_with_data(
     return summaries, raw_data
 
 
+def recent_design_alerts(db: Session, current_user: User):
+    queue = collect_attention(db, current_user, FINANCE_VIEW_ROLES, FINANCE_EDIT_ROLES)
+    queue.restrict_to_recent_designs()
+    return queue
+
+
 def build_action_items(db: Session, current_user: User | None = None) -> list[AttentionActionItem]:
     if current_user is None:
         return []
-    return collect_attention(db, current_user, FINANCE_VIEW_ROLES, FINANCE_EDIT_ROLES).ordered()
+    return recent_design_alerts(db, current_user).latest_designs()
 
 
 def _format_time_ago(dt: datetime | None) -> str:
@@ -475,8 +481,8 @@ def get_overview(
         date_to,
         include_accounts=_has_finance_view_access(current_user),
     )
-    attention_queue = collect_attention(db, current_user, FINANCE_VIEW_ROLES, FINANCE_EDIT_ROLES)
-    ordered_alerts = attention_queue.ordered()
+    attention_queue = recent_design_alerts(db, current_user)
+    ordered_alerts = attention_queue.latest_designs()
     raw_counts = attention_queue.counts()
     priority_counts = PriorityCounts(
         critical=raw_counts["Critical"],
@@ -520,7 +526,7 @@ def get_attention_items(
     priority: str | None = None,
     search: str | None = None,
 ) -> AttentionItemsResponse:
-    attention_queue = collect_attention(db, current_user, FINANCE_VIEW_ROLES, FINANCE_EDIT_ROLES)
+    attention_queue = recent_design_alerts(db, current_user)
     dept_filter = department.strip().lower() if department and department.strip() else None
     if dept_filter and dept_filter != "all" and not attention_queue.can_view_department(dept_filter):
         raise HTTPException(
@@ -531,7 +537,7 @@ def get_attention_items(
     prio_filter = priority.strip().lower() if priority and priority.strip() else None
     search_term = search.strip().lower() if search and search.strip() else None
 
-    items = attention_queue.ordered()
+    items = attention_queue.latest_designs()
     if dept_filter and dept_filter != "all":
         items = [item for item in items if item.department_id == dept_filter]
     if prio_filter and prio_filter != "all":

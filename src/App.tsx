@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useMatch, useNavigate, useParams } from 'react-router-dom'
 import { AppShell } from './components/layout/AppShell'
 import { AvoraIntro } from './components/layout/AvoraIntro'
 import { MainDashboard } from './pages/dashboard/MainDashboard'
@@ -56,11 +56,16 @@ function AppShellInner({
   setWorkOrderModalOpen: (open: boolean) => void
 }) {
   const navigate = useNavigate()
+  const inAccounts = !!useMatch('/accounts/*')
+  const [accountsRange, setAccountsRange] = useState<RangeKey>('all')
+  useEffect(() => {
+    if (!inAccounts) setAccountsRange('all')
+  }, [inAccounts])
 
   return (
     <AppShell
-      rangeId={rangeId}
-      onRangeChange={setRangeId}
+      rangeId={inAccounts ? accountsRange : rangeId}
+      onRangeChange={inAccounts ? setAccountsRange : setRangeId}
       onRefresh={() => {
         replayIntro()
         refresh(true)
@@ -162,8 +167,8 @@ function AppShellInner({
           <Route path="/projects/list" element={<ProjectsListPage />} />
           <Route path="/projects/:id" element={<ProjectDetailPage />} />
 
-          <Route path="/accounts" element={<AccountsListPage rangeId={rangeId} />} />
-          <Route path="/accounts/list" element={<AccountsListPage rangeId={rangeId} />} />
+          <Route path="/accounts" element={<AccountsListPage rangeId={accountsRange} />} />
+          <Route path="/accounts/list" element={<AccountsListPage rangeId={accountsRange} />} />
           <Route path="/accounts/:id" element={<AccountsDetailPage />} />
 
           <Route path="/communications" element={<CommunicationsListPage />} />

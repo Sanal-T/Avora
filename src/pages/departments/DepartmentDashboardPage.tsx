@@ -51,7 +51,6 @@ interface DashboardRecord {
   priority?: string
   siteLocation?: string
   approvalStatus?: string
-  designValue?: string
   sourceStatus?: string
   link?: string
   schedulerLink?: string
@@ -381,7 +380,6 @@ export function DepartmentDashboardPage({
             priority: d.priority || 'Medium',
             siteLocation: d.site_location || '-',
             approvalStatus: d.approval_status || 'Pending',
-            designValue: d.design_value != null ? `₹${Number(d.design_value).toLocaleString()}` : '-',
             link: d.source_enquiry_id ? undefined : `/designs/${d.id}`,
             schedulerLink: d.source_enquiry_id ? schedulerEnquiryUrl(d.source_enquiry_id) : undefined,
           }
@@ -1235,7 +1233,7 @@ export function DepartmentDashboardPage({
 
           {/* Table Data */}
           <div className="overflow-x-auto mt-2">
-            <table className="w-full table-fixed text-left text-xs">
+            <table className={cn('w-full table-fixed text-left text-xs', departmentId === 'designs' && 'min-w-[1120px]')}>
               <thead>
                 <tr className="border-b border-border text-muted-foreground">
                   <th className="py-2.5 pr-3 font-semibold whitespace-nowrap w-28">Identifier</th>
@@ -1243,7 +1241,7 @@ export function DepartmentDashboardPage({
                     <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-40">Client Name</th>
                   )}
                   <th className={cn('py-2.5 px-3 font-semibold', departmentId === 'designs' && 'w-[26%]')}>Details / Entity</th>
-                  <th className={cn('py-2.5 px-3 font-semibold', departmentId === 'designs' && 'w-[16%]')}>Requirement / Notes</th>
+                  <th className="py-2.5 px-3 font-semibold">Requirement / Notes</th>
                   {departmentId === 'enquiries' && (
                     <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-36">Qualified By</th>
                   )}
@@ -1256,7 +1254,6 @@ export function DepartmentDashboardPage({
                       <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-20">Priority</th>
                       <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-24">Approval</th>
                       <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-28">Due Date</th>
-                      <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-24">Value</th>
                     </>
                   )}
                   {departmentId === 'production' && (
@@ -1269,7 +1266,7 @@ export function DepartmentDashboardPage({
                 {loadingRecords ? (
                   <tr>
                     <td
-                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' || departmentId === 'production' ? 5 : 4}
+                      colSpan={departmentId === 'designs' ? 8 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' || departmentId === 'production' ? 5 : 4}
                       className="py-8 text-center text-xs text-muted-foreground"
                     >
                       <div className="flex items-center justify-center gap-2">
@@ -1281,7 +1278,7 @@ export function DepartmentDashboardPage({
                 ) : loadError ? (
                   <tr>
                     <td
-                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' || departmentId === 'production' ? 5 : 4}
+                      colSpan={departmentId === 'designs' ? 8 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' || departmentId === 'production' ? 5 : 4}
                       className="py-8 text-center text-xs"
                     >
                       <div className="flex flex-col items-center gap-2 text-danger">
@@ -1300,7 +1297,7 @@ export function DepartmentDashboardPage({
                 ) : paginatedRecords.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={departmentId === 'designs' ? 9 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' || departmentId === 'production' ? 5 : 4}
+                      colSpan={departmentId === 'designs' ? 8 : departmentId === 'quotations' ? 6 : departmentId === 'enquiries' || departmentId === 'production' ? 5 : 4}
                       className="py-8 text-center text-xs text-muted-foreground"
                     >
                       No records found
@@ -1353,7 +1350,6 @@ export function DepartmentDashboardPage({
                           <td className="py-2.5 px-3 whitespace-nowrap">{rec.priority || '—'}</td>
                           <td className="py-2.5 px-3 whitespace-nowrap">{rec.approvalStatus || '—'}</td>
                           <td className="py-2.5 px-3 font-mono text-muted-foreground whitespace-nowrap">{rec.date || '—'}</td>
-                          <td className="py-2.5 px-3 font-mono font-medium text-foreground whitespace-nowrap">{rec.designValue || '—'}</td>
                         </>
                       )}
                       {departmentId === 'production' && (

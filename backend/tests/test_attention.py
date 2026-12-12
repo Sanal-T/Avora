@@ -21,6 +21,23 @@ def _admin_headers(client):
     return {"Authorization": f"Bearer {res.json()['access_token']}"}
 
 
+def test_recent_design_window(db_session):
+    now = datetime(2026, 12, 12, 14, 43, tzinfo=IST)
+    queue = Attention(db_session, User(is_superuser=True), [], [], now=now)
+    start = datetime(2026, 11, 13, tzinfo=IST).astimezone(timezone.utc)
+    for key, due in [
+        ("old", start - timedelta(seconds=1)), ("first", start),
+        ("today", now), ("future", now + timedelta(seconds=1)),
+    ]:
+        queue.add(key, "designs", "Design deadline", key, due=due)
+    queue.add("vendor", "accounts", "Vendor payment", "PO", due=now)
+    queue.add("approval", "designs", "Approval pending", "A", due=now - timedelta(hours=1), level="High")
+    queue.restrict_to_recent_designs()
+    assert [item.key for item in queue.latest_designs()] == ["today", "approval", "first"]
+    assert queue.counts() == {"Critical": 2, "High": 1, "Upcoming": 0}
+    assert queue.department_counts() == {"designs": 3}
+
+
 def test_attention_thresholds_missing_dates_and_deduplication(db_session, monkeypatch):
     now = datetime(2026, 12, 12, 14, 0, 0, tzinfo=IST)
     admin = db_session.query(User).filter(User.email == "admin@avora.io").first()
