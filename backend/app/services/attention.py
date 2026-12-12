@@ -179,6 +179,17 @@ class Attention:
             return
         self.items[key] = item
 
+    def restrict_to_recent_designs(self):
+        # Dashboard ranges never widen the attention centre's 30 IST calendar days.
+        start = datetime.combine(self.now.date() - timedelta(days=29), time.min, IST)
+        self.items = {
+            key: item for key, item in self.items.items()
+            if item.department_id == "designs" and item.due and start <= item.due <= self.now
+        }
+
+    def latest_designs(self):
+        return sorted(self.items.values(), key=lambda row: (-row.due.timestamp(), row.key))
+
     def ordered(self):
         return sorted(self.items.values(), key=lambda row: (
             PRIORITIES.index(row.priority), row.due or row.opened or self.now, row.key,

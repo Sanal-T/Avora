@@ -31,17 +31,7 @@ const PRIORITY_STYLES: Record<AttentionPriority, string> = {
   Upcoming: 'bg-yellow-500/15 text-yellow-500 border border-yellow-500/30',
 }
 
-const DEPARTMENTS: { id: string; label: string }[] = [
-  { id: 'all', label: 'All departments' },
-  { id: 'enquiries', label: 'Enquiries' },
-  { id: 'designs', label: 'Designs' },
-  { id: 'quotations', label: 'Quotations' },
-  { id: 'production', label: 'Production' },
-  { id: 'accounts', label: 'Accounts' },
-  { id: 'feedback', label: 'Feedback' },
-]
-
-const PRIORITIES: ('all' | AttentionPriority)[] = ['all', 'Critical', 'High', 'Upcoming']
+const PRIORITIES: ('all' | AttentionPriority)[] = ['all', 'Critical', 'High']
 
 export function UrgentAttentionModal({
   open,
@@ -57,7 +47,6 @@ export function UrgentAttentionModal({
   initialUnavailableSources?: string[]
 }) {
   const navigate = useNavigate()
-  const [department, setDepartment] = useState<string>('all')
   const [priority, setPriority] = useState<'all' | AttentionPriority>(initialPriority)
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -87,7 +76,7 @@ export function UrgentAttentionModal({
       getAttentionItems({
         page,
         pageSize,
-        department,
+        department: 'designs',
         priority,
         search,
         signal,
@@ -107,7 +96,7 @@ export function UrgentAttentionModal({
           if (!signal?.aborted) setLoading(false)
         })
     },
-    [open, page, pageSize, department, priority, search],
+    [open, page, pageSize, priority, search],
   )
 
   useEffect(() => {
@@ -157,12 +146,9 @@ export function UrgentAttentionModal({
                 <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold bg-orange-500/15 text-orange-500">
                   High: {counts.high}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold bg-yellow-500/15 text-yellow-500">
-                  Upcoming: {counts.upcoming}
-                </span>
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Live company-wide action centre across all departments (IST deadlines, auto-refreshes every 30s)
+                Pending designs due in the last 30 days (IST) · Refreshes every 30 seconds
               </p>
             </div>
           </div>
@@ -208,23 +194,6 @@ export function UrgentAttentionModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor="attention-dept-filter" className="sr-only">Filter by department</label>
-            <select
-              id="attention-dept-filter"
-              value={department}
-              onChange={(e) => {
-                setDepartment(e.target.value)
-                setPage(1)
-              }}
-              className="h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              {DEPARTMENTS.map((dept) => (
-                <option key={dept.id} value={dept.id}>
-                  {dept.label}
-                </option>
-              ))}
-            </select>
-
             <div className="flex items-center gap-1">
               {PRIORITIES.map((prio) => (
                 <button

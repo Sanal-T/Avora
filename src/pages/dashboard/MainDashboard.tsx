@@ -131,7 +131,7 @@ export const MainDashboard = memo(function MainDashboard({
     {
       label: 'Urgent Attention Items',
       value: String(snapshot.needs_attention_count ?? 0),
-      sub: 'Delayed milestones & approvals',
+      sub: 'Designs · Last 30 days',
       variant: 'danger' as const,
       glowColor: '0 84 60',
       glowColors: ['#ef4444', '#dc2626', '#f87171'],
@@ -264,16 +264,7 @@ export const MainDashboard = memo(function MainDashboard({
                     >
                       High {attentionCounts.high}
                     </span>
-                    <span
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setUrgentInitialPriority('Upcoming')
-                        setUrgentModalOpen(true)
-                      }}
-                      className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-yellow-500/15 text-yellow-500 hover:bg-yellow-500/25"
-                    >
-                      Upcoming {attentionCounts.upcoming}
-                    </span>
+                    <span>{kpi.sub}</span>
                   </div>
                 ) : (
                   <>
@@ -401,7 +392,7 @@ export const MainDashboard = memo(function MainDashboard({
           <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
             <div>
               <h3 className="text-sm font-bold text-foreground">Operational Attention Required</h3>
-              <p className="text-xs text-muted-foreground">Five highest-priority alerts across all departments</p>
+              <p className="text-xs text-muted-foreground">Pending designs due in the last 30 days (IST)</p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-bold text-danger tabular-nums">
