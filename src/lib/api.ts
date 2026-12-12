@@ -767,8 +767,16 @@ export interface DesignStatusHistory {
   created_at: string
 }
 
+export function schedulerEnquiryUrl(enquiryId: string) {
+  return new URL(
+    `/enquiries?enquiry=${encodeURIComponent(enquiryId)}`,
+    import.meta.env.VITE_SCHEDULER_URL || `http://${window.location.hostname}:5050`,
+  ).href
+}
+
 export interface Design {
   id: string
+  source_enquiry_id?: string | null
   design_number: string
   enquiry_id: string | null
   enquiry_number?: string | null
@@ -1310,8 +1318,11 @@ export interface SchedulerLedgerEntry {
 }
 
 export const accountsApi = {
-  listSchedulerLedger(ledger: SchedulerLedger, signal?: AbortSignal) {
-    return apiFetch<SchedulerLedgerEntry[]>(`/api/accounts/scheduler/${ledger}`, { signal })
+  listSchedulerLedger(ledger: SchedulerLedger, { dateFrom, dateTo, signal }: { dateFrom?: string; dateTo?: string; signal?: AbortSignal } = {}) {
+    const query = new URLSearchParams()
+    if (dateFrom) query.set('date_from', dateFrom)
+    if (dateTo) query.set('date_to', dateTo)
+    return apiFetch<SchedulerLedgerEntry[]>(`/api/accounts/scheduler/${ledger}${query.size ? `?${query}` : ''}`, { signal })
   },
   async list(params: { page?: number; page_size?: number; status?: string; search?: string; compact?: boolean } = {}): Promise<AccountsListResponse> {
     const query = new URLSearchParams()

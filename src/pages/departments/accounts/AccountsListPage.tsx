@@ -4,6 +4,8 @@ import { PageContainer, PageHeader } from '../../../components/shared/PageHeader
 import { Card } from '../../../components/ui/Card'
 import { Button } from '../../../components/ui/Button'
 import { accountsApi, type SchedulerLedger, type SchedulerLedgerEntry } from '../../../lib/api'
+import type { RangeKey } from '../../../data/dashboard'
+import { rangeDates } from '../../../lib/dates'
 import { SchedulerLedgerTable } from './SchedulerLedgerTable'
 
 function outstanding(rows: SchedulerLedgerEntry[]) {
@@ -14,7 +16,8 @@ function outstanding(rows: SchedulerLedgerEntry[]) {
 
 const financeAmount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 })
 
-export function AccountsListPage() {
+export function AccountsListPage({ rangeId }: { rangeId: RangeKey }) {
+  const { dateFrom, dateTo } = rangeDates(rangeId)
   const [view, setView] = useState<SchedulerLedger>('billing')
   const [schedulerRefresh, setSchedulerRefresh] = useState(0)
   const [summary, setSummary] = useState<{ payables: number; receivables: number; purchases: number; confirmed: number } | null>(null)
@@ -22,10 +25,12 @@ export function AccountsListPage() {
 
   useEffect(() => {
     const request = new AbortController()
+    setSummary(null)
     setSummaryError(false)
+    const options = { dateFrom, dateTo, signal: request.signal }
     Promise.all([
-      accountsApi.listSchedulerLedger('purchases', request.signal),
-      accountsApi.listSchedulerLedger('work-confirmed', request.signal),
+      accountsApi.listSchedulerLedger('purchases', options),
+      accountsApi.listSchedulerLedger('work-confirmed', options),
     ]).then(([purchases, confirmed]) => {
       if (!request.signal.aborted) {
         setSummary({
@@ -42,7 +47,7 @@ export function AccountsListPage() {
       }
     })
     return () => request.abort()
-  }, [schedulerRefresh])
+  }, [schedulerRefresh, dateFrom, dateTo])
 
   const financeCards = [
     { label: 'Purchases', count: summary?.purchases, amountLabel: 'Pending payables', amount: summary?.payables, view: 'purchases' },
@@ -100,7 +105,7 @@ export function AccountsListPage() {
           </Button>
         )}
       </div>
-      <SchedulerLedgerTable key={view} ledger={view} refresh={schedulerRefresh} />
+      <SchedulerLedgerTable key={view} ledger={view} refresh={schedulerRefresh} dateFrom={dateFrom} dateTo={dateTo} />
     </PageContainer>
   )
 }

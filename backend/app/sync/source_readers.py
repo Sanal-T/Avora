@@ -41,7 +41,7 @@ def uses_scheduler_workflow(db):
     return uses_original_databases(db) and source_enabled(SOURCE_SCHEDULER)
 
 
-def read_original_rows(db, model, date_from, date_to, *, records=False, search=None, include_details=False, offset=0, limit=None):
+def read_original_rows(db, model, date_from, date_to, *, records=False, search=None, include_details=False, offset=0, limit=None, source_status=None):
     table, day, summary_fields, record_fields, searchable = SOURCES[model]
     system = SOURCE_QUOTATIONS if model is SyncQuotation else SOURCE_SCHEDULER
     if not source_enabled(system):
@@ -49,6 +49,9 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
     fields = f"id, {day}, created_at, updated_at, {summary_fields}"
     filters = ["NOT COALESCE(is_break, false)"] if model is SyncDesignTask else []
     params = {}
+    if source_status:
+        filters.append("lower(trim(status)) = :source_status")
+        params["source_status"] = source_status
     for bound, op, value in (("start", ">=", date_from), ("end", "<=", date_to)):
         if value:
             filters.append(f"COALESCE({day}::date, created_at::date) {op} :{bound}")

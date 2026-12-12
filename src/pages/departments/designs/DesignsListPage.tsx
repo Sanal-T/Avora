@@ -6,21 +6,24 @@ import { Button } from '../../../components/ui/Button'
 import { DataTable, type ColumnDef, type QuickFilterTab } from '../../../components/shared/DataTable'
 import { StatusBadge } from '../../../components/shared/StatusBadge'
 import type { MockDesign } from '../../../data/mockData'
-import { designApi, type Design } from '../../../lib/api'
+import { designApi, schedulerEnquiryUrl, type Design } from '../../../lib/api'
 import { getCachedData, invalidateCache, setCachedData } from '../../../lib/cache'
 import { DesignFormModal } from './DesignFormModal'
 
-function toUiDesign(d: Design): MockDesign {
+type DesignRow = MockDesign & { schedulerEnquiryId?: string | null }
+
+function toUiDesign(d: Design): DesignRow {
   const st = (d.status || '').toLowerCase().replaceAll('_', ' ')
-  let status: MockDesign['status'] = 'in_progress'
+  let status: MockDesign['status'] = 'pending'
   if (st.includes('complet') || st.includes('approve')) status = 'completed'
-  else if (st.includes('pend') || st.includes('not started')) status = 'pending'
+  else if (st === 'in progress') status = 'in_progress'
 
   const completionRate = status === 'completed' ? 100 : d.actual_hours ? Math.min(Math.round((Number(d.actual_hours) / 8) * 100), 95) : 25
   const versionNum = d.versions?.[0]?.version_number ?? 1
 
   return {
     id: d.id,
+    schedulerEnquiryId: d.source_enquiry_id,
     code: d.design_number,
     enquiryCode: d.enquiry_number || 'Direct',
     title: d.title,
@@ -36,14 +39,14 @@ function toUiDesign(d: Design): MockDesign {
 
 export function DesignsListPage() {
   const navigate = useNavigate()
-  const [data, setData] = useState<MockDesign[]>(() => getCachedData<MockDesign[]>('list:designs') || [])
+  const [data, setData] = useState<DesignRow[]>(() => getCachedData<DesignRow[]>('list:designs') || [])
   const [activeTab, setActiveTab] = useState<string>('all')
   const [createModalOpen, setCreateModalOpen] = useState(false)
   const [loading, setLoading] = useState(() => !getCachedData('list:designs'))
 
   const loadDesigns = useCallback((force = false) => {
     if (force) invalidateCache('list:designs')
-    const cached = !force ? getCachedData<MockDesign[]>('list:designs') : null
+    const cached = !force ? getCachedData<DesignRow[]>('list:designs') : null
     if (cached) {
       setData(cached)
       setLoading(false)
@@ -79,7 +82,12 @@ export function DesignsListPage() {
   const filteredData =
     activeTab === 'all' ? data : data.filter((d) => d.status === activeTab)
 
-  const columns: ColumnDef<MockDesign>[] = [
+  const openDesign = (row: DesignRow) => {
+    if (row.schedulerEnquiryId) window.open(schedulerEnquiryUrl(row.schedulerEnquiryId), '_blank', 'noopener,noreferrer')
+    else navigate(`/designs/${row.id}`)
+  }
+
+  const columns: ColumnDef<DesignRow>[] = [
     {
       key: 'code',
       header: 'Design Code',
@@ -87,7 +95,7 @@ export function DesignsListPage() {
       cell: (row) => (
         <button
           type="button"
-          onClick={() => navigate(`/designs/${row.id}`)}
+          onClick={() => openDesign(row)}
           className="font-mono font-bold text-primary hover:underline cursor-pointer"
         >
           {row.code}
@@ -157,7 +165,7 @@ export function DesignsListPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => navigate(`/designs/${row.id}`)}
+          onClick={() => openDesign(row)}
         >
           Open
           <ArrowUpRight className="size-3.5 ml-1" />

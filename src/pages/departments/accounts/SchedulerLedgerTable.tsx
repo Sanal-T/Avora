@@ -15,7 +15,9 @@ const STATUS_LABELS: Record<string, string> = {
   paid: 'Paid',
 }
 
-export function SchedulerLedgerTable({ ledger, refresh }: { ledger: SchedulerLedger; refresh: number }) {
+export function SchedulerLedgerTable({ ledger, refresh, dateFrom, dateTo }: {
+  ledger: SchedulerLedger; refresh: number; dateFrom?: string; dateTo?: string
+}) {
   const [items, setItems] = useState<SchedulerLedgerEntry[] | null>(null)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
@@ -24,8 +26,9 @@ export function SchedulerLedgerTable({ ledger, refresh }: { ledger: SchedulerLed
 
   useEffect(() => {
     const request = new AbortController()
+    setItems(null)
     setError('')
-    accountsApi.listSchedulerLedger(ledger, request.signal)
+    accountsApi.listSchedulerLedger(ledger, { dateFrom, dateTo, signal: request.signal })
       .then((rows) => {
         if (!request.signal.aborted) setItems(rows)
       })
@@ -33,7 +36,7 @@ export function SchedulerLedgerTable({ ledger, refresh }: { ledger: SchedulerLed
         if (!request.signal.aborted) setError(err instanceof Error ? err.message : 'Could not load Scheduler accounts.')
       })
     return () => request.abort()
-  }, [ledger, refresh])
+  }, [ledger, refresh, dateFrom, dateTo])
 
   const term = search.trim().toLowerCase()
   const rows = (items || []).filter((row) => !term || [row.reference, row.document_number, row.party_name, row.description, row.status]

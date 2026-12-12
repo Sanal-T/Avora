@@ -131,7 +131,7 @@ def list_designs(
             date_to=date_to,
         )
     )
-    combined.sort(key=lambda x: x.created_at, reverse=True)
+    combined.sort(key=lambda x: x.created_at if x.created_at.tzinfo else x.created_at.replace(tzinfo=timezone.utc), reverse=True)
     total = len(combined)
     start = (page - 1) * page_size
     return total, combined[start : start + page_size]

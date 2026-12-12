@@ -27,6 +27,7 @@ import {
   designApi,
   quotationApi,
   productionApi,
+  schedulerEnquiryUrl,
   feedbackApi,
   filesApi,
   type ConfirmedProductionRecord,
@@ -60,13 +61,6 @@ const productionAddedTime = new Intl.DateTimeFormat('en-IN', {
   timeStyle: 'short',
   timeZone: 'Asia/Kolkata',
 })
-
-function schedulerEnquiryUrl(enquiryId: string) {
-  return new URL(
-    `/enquiries?enquiry=${encodeURIComponent(enquiryId)}`,
-    import.meta.env.VITE_SCHEDULER_URL || `http://${window.location.hostname}:5050`,
-  ).href
-}
 
 function normalizeFilterKey(label: string): string {
   const l = label.toLowerCase()
@@ -337,7 +331,8 @@ export function DepartmentDashboardPage({
             siteLocation: d.site_location || '-',
             approvalStatus: d.approval_status || 'Pending',
             designValue: d.design_value != null ? `₹${Number(d.design_value).toLocaleString()}` : '-',
-            link: `/designs/${d.id}`,
+            link: d.source_enquiry_id ? undefined : `/designs/${d.id}`,
+            schedulerLink: d.source_enquiry_id ? schedulerEnquiryUrl(d.source_enquiry_id) : undefined,
           }
         })
         return { records: mapped }

@@ -161,8 +161,8 @@ function AppShellInner({
           <Route path="/projects/list" element={<ProjectsListPage />} />
           <Route path="/projects/:id" element={<ProjectDetailPage />} />
 
-          <Route path="/accounts" element={<AccountsListPage />} />
-          <Route path="/accounts/list" element={<AccountsListPage />} />
+          <Route path="/accounts" element={<AccountsListPage rangeId={rangeId} />} />
+          <Route path="/accounts/list" element={<AccountsListPage rangeId={rangeId} />} />
           <Route path="/accounts/:id" element={<AccountsDetailPage />} />
 
           <Route path="/communications" element={<CommunicationsListPage />} />

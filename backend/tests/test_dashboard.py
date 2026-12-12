@@ -67,6 +67,44 @@ def test_production_dashboard_counts_the_workflow_register(client, monkeypatch):
     assert [r["id"] for r in register.json()["items"] if r["status_group"] == "active"] == ["enquiry-27"]
 
 
+def test_designing_enquiries_count_once_as_in_progress(client, monkeypatch):
+    from datetime import datetime, timezone
+    from uuid import uuid4
+
+    from app.models.sync_mirrors import SyncDesignTask, SyncEnquiry
+    from app.sync import mirror_readers
+
+    recent = datetime(2020, 12, 5, tzinfo=timezone.utc)
+    enquiries = [
+        SyncEnquiry(id=uuid4(), source_pk="27", sl_no=27, source_status="Designing",
+                    source_system="designer_task_scheduler", source_created_at=recent, linked_task_source_pk="8"),
+        SyncEnquiry(id=uuid4(), source_pk="28", sl_no=28, source_status="Designing",
+                    source_system="designer_task_scheduler", source_created_at=recent),
+    ]
+    task = SyncDesignTask(id=uuid4(), source_pk="8", source_status="completed", source_created_at=recent)
+
+    def read_rows(db, model, date_from, date_to, **kwargs):
+        assert (str(date_from), str(date_to)) == ("2020-12-01", "2020-12-12")
+        if model is SyncEnquiry:
+            assert kwargs["source_status"] == "designing"
+            return enquiries
+        assert model is SyncDesignTask
+        return [task]
+
+    monkeypatch.setattr(mirror_readers, "uses_original_databases", lambda db: True)
+    monkeypatch.setattr(mirror_readers, "read_original_rows", read_rows)
+    monkeypatch.setattr(mirror_readers, "original_staff_names", lambda: {})
+    headers = {"Authorization": f"Bearer {get_auth_token(client)}"}
+    window = "date_from=2020-12-01&date_to=2020-12-12"
+    summary = client.get(f"/api/dashboard/designs/summary?{window}", headers=headers)
+    records = client.get(f"/api/designs?{window}&status=In%20Progress", headers=headers)
+    all_records = client.get(f"/api/designs?{window}", headers=headers)
+    assert summary.status_code == records.status_code == all_records.status_code == 200
+    assert next(m["value"] for m in summary.json()["metrics"] if m["label"] == "In progress") == "2"
+    assert {r["source_enquiry_id"] for r in records.json()["items"] if r["is_read_only"]} == {"27", "28"}
+    assert str(task.id) not in {r["id"] for r in all_records.json()["items"]}
+
+
 def test_dashboard_accounts_access_restricted_to_finance_roles(client, db_session):
     from app.core.security import get_password_hash
     from app.models.auth import User

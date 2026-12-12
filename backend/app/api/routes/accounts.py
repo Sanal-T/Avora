@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import SQLAlchemyError
@@ -17,6 +18,7 @@ from app.schemas.accounts import (
     SchedulerLedgerEntry,
 )
 from app.services import accounts_service
+from app.sync.mapper import parse_date
 from app.sync.source_readers import read_scheduler_accounts
 
 router = APIRouter()
@@ -71,11 +73,23 @@ def list_accounts_records(
 def list_scheduler_accounts(
     ledger: SchedulerLedger,
     current_user: Annotated[User, Depends(require_roles(FINANCE_VIEW_ROLES))],
+    date_from: date | None = None,
+    date_to: date | None = None,
 ):
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "date_from must be on or before date_to")
     try:
-        return read_scheduler_accounts(ledger)
+        rows = read_scheduler_accounts(ledger)
     except SQLAlchemyError:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not load the Scheduler accounts register") from None
+    if not date_from and not date_to:
+        return rows
+    selected = []
+    for row in rows:
+        record_date = parse_date(row["record_date"])
+        if record_date and (not date_from or record_date >= date_from) and (not date_to or record_date <= date_to):
+            selected.append(row)
+    return selected
 
 
 @router.get("/{record_id}", response_model=AccountsRecordRead)

@@ -159,3 +159,21 @@ def test_full_workflow_quotation_to_project_production_and_accounts(client):
     assert "accounts_transfer" in event_types
     assert "invoice_generated" in event_types
     assert "payment_received" in event_types
+def test_scheduler_ledger_filters_record_dates(client, monkeypatch):
+    from app.api.routes import accounts
+
+    def read_ledger(ledger):
+        return [
+            dict(id=key, reference=None, document_number=None, party_name="Example", description=None,
+                 amount=None, paid=None, balance=None, status=None, record_date=day, due_date="2026-12-07")
+            for key, day in enumerate(["2026-11-30", "2026-12-01", "2026-12-12", "2026-12-13", None])
+        ]
+
+    monkeypatch.setattr(accounts, "read_scheduler_accounts", read_ledger)
+    headers = _auth_headers(client)
+    for ledger in ("purchases", "work-confirmed", "billing"):
+        path = f"/api/accounts/scheduler/{ledger}"
+        response = client.get(path, params={"date_from": "2026-12-01", "date_to": "2026-12-12"}, headers=headers)
+        assert response.status_code == 200
+        assert [row["id"] for row in response.json()] == [1, 2]
+        assert len(client.get(path, headers=headers).json()) == 5
