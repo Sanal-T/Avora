@@ -30,6 +30,14 @@ Use `postgres` as the database hostname inside Compose. Use separate PostgreSQL 
 
 Before staff cutover, confirm Production and Completed status changes appear in AVORA, reconciled Accounts totals match, a saved quotation revision appears, and attachments open. Check CPU, RAM and response times while all apps are running. Put production routes behind HTTPS and company access controls before opening any listener beyond loopback. Build the AVORA dashboard with the production `SCHEDULER_URL`, and update AVORA's production CORS setting. Run the final database and upload copy during a coordinated write freeze.
 
+Apply or rerun the production timestamp migration from `AVORA/deploy/hetzner`:
+
+```sh
+docker compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d designers_task_scheduler' < "../../../Designers Task Scheduler/server/migrations/002_production_added_at.sql"
+```
+
+The migration records when enquiries enter Production and fills missing timestamps for completed enquiries when the outbox contains the transition. Existing timestamps are preserved. Enquiries without a recorded production transition still show **Not recorded** in Avora.
+
 ## Backups
 
 Run `bash backup.sh /var/backups/interext` from a scheduled server job. Each completed folder contains three database dumps, PostgreSQL role definitions without passwords, an archive of the three upload directories, and checksums. Copy completed folders over SSH to the office PC and keep the private environment files in a separate encrypted backup. Check the hashes and rehearse a restore before relying on the schedule. The script does not delete old backups, so set retention once the office copy is confirmed.
