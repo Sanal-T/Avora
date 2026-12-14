@@ -126,11 +126,12 @@ async function officeRequest(request, env, path) {
   }
   const db = env.INBOX
   if (request.method === 'GET' && path === `${PRIVATE}/pending`) {
+    const after = new URL(request.url).searchParams.get('after') || ''
     const batch = await db.prepare(`
       SELECT submission_id, received_at, name, division, job_card, rating, comments, suggestions, size,
              CAST((size - 1) / ? AS INTEGER) + 1 AS chunk_count
-      FROM submissions WHERE state = 'pending' ORDER BY received_at LIMIT 8
-    `).bind(CHUNK_SIZE).all()
+      FROM submissions WHERE state = 'pending' AND submission_id > ? ORDER BY submission_id LIMIT 8
+    `).bind(CHUNK_SIZE, after).all()
     return json(batch.results)
   }
   const match = privatePath.exec(path)

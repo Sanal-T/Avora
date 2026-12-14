@@ -2,16 +2,15 @@ import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
   ArrowLeft,
-  PenTool,
   CheckCircle2,
   FileText,
-  User,
-  Calendar,
-  Layers,
+  Ban,
 } from 'lucide-react'
 import { PageContainer } from '../../../components/shared/PageHeader'
 import { Button } from '../../../components/ui/Button'
 import { Card } from '../../../components/ui/Card'
+import { Dialog } from '../../../components/ui/Dialog'
+import { Textarea } from '../../../components/ui/Textarea'
 import { Tabs, type TabItem } from '../../../components/ui/Tabs'
 import { StatusBadge } from '../../../components/shared/StatusBadge'
 import { WorkflowStepper } from '../../../components/shared/WorkflowStepper'
@@ -42,6 +41,9 @@ export function DesignDetailPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [activeTab, setActiveTab] = useState('overview')
+  const [dropModalOpen, setDropModalOpen] = useState(false)
+  const [dropReason, setDropReason] = useState('')
+  const [dropError, setDropError] = useState('')
 
   useEffect(() => {
     if (!id) return
@@ -50,10 +52,14 @@ export function DesignDetailPage() {
     setLoading(true)
     async function loadDesign(reference: string) {
       try {
-        const record = await designApi.getDesign(reference).catch(async () => {
-          const res = await designApi.listDesigns({ search: reference })
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference)
+        const findInList = async () => {
+          const res = await designApi.listDesigns({ search: reference, page_size: 100 })
           return res.items.find((item) => item.id === reference || item.design_number === reference)
-        })
+        }
+        const record = isUuid
+          ? await designApi.getDesign(reference).catch(findInList)
+          : await findInList()
         if (active) setDesign(record)
       } finally {
         if (active) setLoading(false)
@@ -96,18 +102,33 @@ export function DesignDetailPage() {
     { id: 'history', label: 'Audit Timeline' },
   ]
 
-  const handleStatusChange = async (status: string) => {
+  const handleStatusChange = async (status: string, reason?: string) => {
     if (design.is_read_only || saving || status === design.status) return
     setSaving(true)
     try {
-      const updated = await designApi.updateStatus(design.id, status)
+      const updated = await designApi.updateStatus(design.id, status, reason)
       setDesign((record) => record?.id === updated.id ? updated : record)
       toast.success('Design status updated', status)
+      if (status === 'Dropped') {
+        setDropModalOpen(false)
+        setDropReason('')
+        setDropError('')
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not update design status')
     } finally {
       setSaving(false)
     }
+  }
+
+  const handleConfirmDrop = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = dropReason.trim()
+    if (!trimmed) {
+      setDropError('Please enter why this design is being dropped.')
+      return
+    }
+    await handleStatusChange('Dropped', trimmed)
   }
 
   return (
@@ -121,7 +142,22 @@ export function DesignDetailPage() {
           <span>Back to Designs Registry</span>
         </Link>
         <div className="flex items-center gap-2">
-          {!design.is_read_only && !['Completed', 'Approved'].includes(design.status) && (
+          {!design.is_read_only && design.status !== 'Dropped' && (
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={saving}
+              onClick={() => {
+                setDropReason('')
+                setDropError('')
+                setDropModalOpen(true)
+              }}
+            >
+              <Ban className="size-3.5 mr-1" />
+              Drop Design
+            </Button>
+          )}
+          {!design.is_read_only && !['Completed', 'Approved', 'Dropped'].includes(design.status) && (
             <Button
               variant="primary"
               size="sm"
@@ -157,6 +193,21 @@ export function DesignDetailPage() {
           onStepClick={design.is_read_only || saving ? undefined : handleStatusChange}
         />
       </Card>
+
+      {design.status === 'Dropped' && (
+        <Card className="p-4 border-danger/40 bg-danger-soft/50 text-danger">
+          <div className="flex items-start gap-3">
+            <Ban className="size-4 mt-0.5 shrink-0" />
+            <div className="space-y-1">
+              <p className="text-sm font-semibold">Design Dropped</p>
+              <p className="text-xs">
+                <span className="font-semibold">Why dropped:</span>{' '}
+                {design.drop_reason || design.remarks || 'No drop reason recorded.'}
+              </p>
+            </div>
+          </div>
+        </Card>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
@@ -269,6 +320,36 @@ export function DesignDetailPage() {
           </Card>
         </div>
       </div>
+
+      <Dialog
+        open={dropModalOpen}
+        onClose={() => setDropModalOpen(false)}
+        title="Drop Design"
+        description="Record why this design is being dropped so it appears in the Dropped section."
+      >
+        <form onSubmit={handleConfirmDrop} className="space-y-4">
+          <Textarea
+            label="Why is it dropped?"
+            placeholder="e.g. Client cancelled project, budget revised, scope out of bounds..."
+            required
+            value={dropReason}
+            onChange={(e) => {
+              setDropReason(e.target.value)
+              setDropError('')
+            }}
+            error={dropError}
+          />
+          <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+            <Button variant="outline" size="sm" type="button" onClick={() => setDropModalOpen(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button variant="danger" size="sm" type="submit" disabled={saving}>
+              <Ban className="size-3.5" />
+              <span>{saving ? 'Dropping…' : 'Confirm Drop'}</span>
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </PageContainer>
   )
 }

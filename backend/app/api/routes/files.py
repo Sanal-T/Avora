@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_active_user, get_db
 from app.api.routes.accounts import FINANCE_EDIT_ROLES, FINANCE_VIEW_ROLES
+from app.api.routes.communications import COMMUNICATION_EDIT_ROLES
+from app.api.routes.feedback import FEEDBACK_EDIT_ROLES, FEEDBACK_MEDIA_ROLES
 from app.models.accounts import AccountsRecord, Invoice
 from app.models.auth import User
 from app.models.communication import Communication
@@ -47,7 +49,7 @@ _ENTITY_READ_ROLES: dict[str, set[str] | None] = {
     "project": None,
     "production": None,
     "installation": None,
-    "feedback": None,
+    "feedback": set(FEEDBACK_MEDIA_ROLES),
     "communication": None,
     "general": None,
 }
@@ -61,8 +63,8 @@ _ENTITY_WRITE_ROLES: dict[str, set[str] | None] = {
     "project": {"Administrator", "Super Admin", "Management", "Department Manager"},
     "production": {"Administrator", "Super Admin", "Management", "Production Manager"},
     "installation": {"Administrator", "Super Admin", "Management", "Production Manager"},
-    "feedback": None,
-    "communication": None,
+    "feedback": set(FEEDBACK_EDIT_ROLES),
+    "communication": set(COMMUNICATION_EDIT_ROLES),
     "general": None,
 }
 

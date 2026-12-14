@@ -323,6 +323,12 @@ def update_project_status(
             detail=f"Invalid project status. Allowed: {VALID_PROJECT_STATUSES}",
         )
     project = get_project_orm(db, project_id)
+    if data.status == "Closed" and db.query(AccountsRecord.id).filter(
+        AccountsRecord.project_id == project.id,
+        AccountsRecord.is_deleted.is_(False),
+        AccountsRecord.outstanding_amount > 0,
+    ).first():
+        raise HTTPException(409, "Settle outstanding accounts before closing this project.")
     old_status = project.status
     project.status = data.status
     if data.status == "Closed" and not project.actual_completion_date:

@@ -11,9 +11,10 @@ import { getCachedData, invalidateCache, setCachedData } from '../../../lib/cach
 import { EnquiryFormModal } from './EnquiryFormModal'
 
 function toUiEnquiry(e: Enquiry): MockEnquiry {
-  let uiStatus: 'pending' | 'qualified' | 'converted' = 'pending'
+  let uiStatus: MockEnquiry['status'] = 'pending'
   const s = (e.status || '').toLowerCase()
-  if (s.includes('qualif')) uiStatus = 'qualified'
+  if (e.source_status?.trim().toLowerCase() === 'dropped') uiStatus = 'dropped'
+  else if (s.includes('qualif')) uiStatus = 'qualified'
   else if (s.includes('convert')) uiStatus = 'converted'
 
   return {
@@ -26,6 +27,7 @@ function toUiEnquiry(e: Enquiry): MockEnquiry {
     requirement: e.requirement_summary,
     source: e.source || 'Direct',
     status: uiStatus,
+    dropReason: uiStatus === 'dropped' ? e.drop_reason : null,
     budget: e.estimated_budget ? `₹${Number(e.estimated_budget).toLocaleString('en-IN')}` : '₹0',
     assignedTo: e.assigned_employee_name || 'Unassigned',
     createdAt: (e.created_at || '').slice(0, 16).replace('T', ' '),
@@ -75,6 +77,7 @@ export function EnquiriesListPage() {
     { id: 'pending', label: 'Pending Review', count: data.filter((e) => e.status === 'pending').length },
     { id: 'qualified', label: 'Qualified', count: data.filter((e) => e.status === 'qualified').length },
     { id: 'converted', label: 'Converted', count: data.filter((e) => e.status === 'converted').length },
+    { id: 'dropped', label: 'Dropped', count: data.filter((e) => e.status === 'dropped').length },
   ]
 
   const filteredData =
@@ -110,9 +113,14 @@ export function EnquiriesListPage() {
       key: 'requirement',
       header: 'Requirement Summary',
       cell: (row) => (
-        <p className="truncate max-w-xs text-xs text-muted-foreground" title={row.requirement}>
-          {row.requirement}
-        </p>
+        <div className="max-w-xs text-xs text-muted-foreground">
+          <p className="truncate" title={row.requirement}>{row.requirement}</p>
+          {row.status === 'dropped' && (
+            <p className="mt-1 break-words text-danger">
+              <strong>Why dropped?</strong> {row.dropReason || 'No reason recorded.'}
+            </p>
+          )}
+        </div>
       ),
     },
     {

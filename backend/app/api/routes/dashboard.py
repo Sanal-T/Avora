@@ -3,7 +3,9 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
@@ -32,6 +34,8 @@ from app.services import (
 )
 from app.services.attention import (
     ActionItem as AttentionActionItem,
+    EDIT_ROLES,
+    FollowUpRemark,
     collect as collect_attention,
     save_attention_date,
 )
@@ -149,6 +153,7 @@ def _build_designs_summary(db: Session, date_from: date | None = None, date_to: 
             Metric(label="Pending", value=str(des_summary.pending_designs)),
             Metric(label="In progress", value=str(des_summary.in_progress_designs)),
             Metric(label="Completed", value=str(des_summary.completed_designs)),
+            Metric(label="Dropped", value=str(des_summary.dropped_designs)),
         ],
         trend=f"{des_summary.overdue_designs} overdue" if des_summary.overdue_designs > 0 else "On schedule",
     )
@@ -174,23 +179,24 @@ def _build_quotations_summary(db: Session, date_from: date | None = None, date_t
 
 def _build_production_summary(db: Session, date_from: date | None = None, date_to: date | None = None) -> tuple[DepartmentSummary, Any]:
     workflow = uses_scheduler_workflow(db)
+    local_summary = production_service.get_production_summary(db, date_from=date_from, date_to=date_to, native_only=workflow)
     if workflow:
         rows = read_original_production(date_from, date_to, workflow_only=True)
         completed = sum(map_sync_production_status(row["production_status"]) == "completed" for row in rows)
         prod_summary = ProductionSummaryResponse(
-            total_work_orders=len(rows),
-            active_work_orders=len(rows) - completed,
-            completed_work_orders=completed,
-            delayed_work_orders=0,
+            total_work_orders=len(rows) + local_summary.total_work_orders,
+            active_work_orders=len(rows) - completed + local_summary.active_work_orders,
+            completed_work_orders=completed + local_summary.completed_work_orders,
+            delayed_work_orders=local_summary.delayed_work_orders,
             on_time_completion_rate=0.0,
         )
     else:
-        prod_summary = production_service.get_production_summary(db, date_from=date_from, date_to=date_to)
+        prod_summary = local_summary
     card = DepartmentSummary(
         id="production",
         name="Production",
         primary_value=str(prod_summary.total_work_orders),
-        primary_label="Production enquiries" if workflow else "Work orders",
+        primary_label="Production jobs",
         metrics=[
             Metric(label="Active", value=str(prod_summary.active_work_orders)),
             Metric(label="Completed", value=str(prod_summary.completed_work_orders)),
@@ -262,26 +268,32 @@ def build_department_summaries_with_data(
     date_from: date | None = None,
     date_to: date | None = None,
     include_accounts: bool = True,
+    unavailable: list[str] | None = None,
 ) -> tuple[list[DepartmentSummary], dict[str, Any]]:
-    enq_card, enq_data = _build_enquiries_summary(db, date_from, date_to)
-    des_card, des_data = _build_designs_summary(db, date_from, date_to)
-    q_card, q_data = _build_quotations_summary(db, date_from, date_to)
-    prod_card, prod_data = _build_production_summary(db, date_from, date_to)
-    fb_card, fb_data = _build_feedback_summary(db, date_from, date_to)
-
-    summaries = [enq_card, des_card, q_card, prod_card]
-    raw_data: dict[str, Any] = {
-        "enquiries": enq_data,
-        "designs": des_data,
-        "quotations": q_data,
-        "production": prod_data,
-        "feedback": fb_data,
-    }
-
+    summaries = []
+    raw_data = {}
+    builders = [
+        ("enquiries", _build_enquiries_summary),
+        ("designs", _build_designs_summary),
+        ("quotations", _build_quotations_summary),
+        ("production", _build_production_summary),
+        ("feedback", _build_feedback_summary),
+    ]
     if include_accounts:
-        summaries.append(_build_accounts_summary())
-
-    summaries.append(fb_card)
+        builders.insert(-1, ("accounts", lambda *_: (_build_accounts_summary(), None)))
+    for department, build in builders:
+        try:
+            card, data = build(db, date_from, date_to)
+        except (SQLAlchemyError, ConnectionError, OSError):
+            if unavailable is None:
+                raise
+            db.rollback()
+            unavailable.append(department.title())
+            card = DepartmentSummary(id=department, name=department.title(), primary_value="—",
+                                     primary_label="Data unavailable", metrics=[], trend=None)
+            data = None
+        summaries.append(card)
+        raw_data[department] = data
     return summaries, raw_data
 
 
@@ -475,11 +487,13 @@ def get_overview(
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status_code=422, detail="date_from must not be after date_to")
 
+    unavailable: list[str] = []
     summaries, raw_data = build_department_summaries_with_data(
         db,
         date_from,
         date_to,
         include_accounts=_has_finance_view_access(current_user),
+        unavailable=unavailable,
     )
     attention_queue = recent_design_alerts(db, current_user)
     ordered_alerts = attention_queue.latest_designs()
@@ -489,7 +503,12 @@ def get_overview(
         high=raw_counts["High"],
         upcoming=raw_counts["Upcoming"],
     )
-    activities = build_recent_activities(db)
+    try:
+        activities = build_recent_activities(db)
+    except (SQLAlchemyError, ConnectionError, OSError):
+        db.rollback()
+        activities = []
+        unavailable.append("Activity stream")
 
     # Compute overall snapshot directly from already-calculated department summaries (ZERO duplicate queries!)
     q_summary = raw_data["quotations"]
@@ -497,8 +516,10 @@ def get_overview(
     des_summary = raw_data["designs"]
 
     snapshot = OverallBusinessSnapshot(
-        active_pipeline_value=_format_inr(q_summary.total_value),
-        open_work_count=prod_summary.active_work_orders + des_summary.in_progress_designs + q_summary.pending_quotations,
+        active_pipeline_value=_format_inr(q_summary.total_value) if q_summary else "—",
+        open_work_count=(prod_summary.active_work_orders if prod_summary else 0)
+        + (des_summary.in_progress_designs if des_summary else 0)
+        + (q_summary.pending_quotations if q_summary else 0),
         needs_attention_count=sum(raw_counts.values()),
         attention_counts=priority_counts,
     )
@@ -511,7 +532,7 @@ def get_overview(
         departments=summaries,
         action_items=ordered_alerts[:5],
         attention_counts=priority_counts,
-        unavailable_sources=attention_queue.unavailable_sources,
+        unavailable_sources=sorted(set(unavailable + attention_queue.unavailable_sources)),
         recent_activities=activities,
     )
 
@@ -595,8 +616,39 @@ def get_attention_dates(
     records = list(attention_queue.records.values())
     if dept_filter and dept_filter != "all":
         records = [item for item in records if item.department_id == dept_filter]
+    keys = [item.key for item in records if item.department_id == "quotations"]
+    if keys:
+        remarks = dict(db.query(FollowUpRemark.record_key, FollowUpRemark.remarks)
+                       .filter(FollowUpRemark.record_key.in_(keys)).all())
+        for item in records:
+            item.remarks = remarks.get(item.key, "")
     records.sort(key=lambda item: (item.event_date is not None, item.event_date or date.max, item.reference, item.key))
     return AttentionDatesResponse(items=records, unavailable_sources=attention_queue.unavailable_sources)
+
+
+class RemarkUpdate(BaseModel):
+    record_key: str = Field(max_length=180, pattern=r"^(follow|local-follow):[a-zA-Z0-9-]+$")
+    remarks: str = Field(max_length=2000)
+
+
+@router.put("/follow-up-remarks")
+def save_remark(
+    payload: RemarkUpdate,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_roles(list(EDIT_ROLES["quotations"])))],
+):
+    queue = collect_attention(db, current_user, FINANCE_VIEW_ROLES, FINANCE_EDIT_ROLES)
+    if payload.record_key not in queue.records:
+        raise HTTPException(404, "Follow-up unavailable. Refresh and try again.")
+    remarks = payload.remarks.strip()
+    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+    statement = insert(FollowUpRemark).values(record_key=payload.record_key, remarks=remarks)
+    db.execute(statement.on_conflict_do_update(index_elements=["record_key"], set_={"remarks": remarks}))
+    from app.services.audit_service import log_audit_action
+    log_audit_action(db, action="UPDATE", entity_type="quotation_follow_up_remark", entity_id=payload.record_key,
+                     user_id=current_user.id, changes_summary=f"{payload.record_key}: {remarks}", commit=False)
+    db.commit()
+    return {"remarks": remarks}
 
 
 @router.put("/attention-dates")
@@ -661,9 +713,57 @@ def get_department_summary(
 REGISTER_FIELDS = {
     "quotations": (SyncQuotation, "quote_no quote_id quote_version project_name client_name selected_option_label active_option_index source_rounded_total source_tax_amount include_tax source_grand_total source_status approval_status"),
     "enquiries": (SyncEnquiry, "sl_no project_name client_name designer_name linked_task_source_pk source_status"),
-    "designs": (SyncDesignTask, "title assignee_source_pk task_date priority source_status"),
+    "designs": (SyncDesignTask, "title assignee_source_pk task_date priority source_status reason"),
     "complaints": (SyncComplaint, "sl_no client_name complaint_details rectified_by source_status"),
 }
+
+
+@router.get("/production/jobs")
+def get_dashboard_production_jobs(
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_roles(READ_ROLES))],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+    search: str | None = Query(None, max_length=200),
+    dashboard_filter: str | None = None,
+):
+    workflow = uses_scheduler_workflow(db)
+    rows = read_original_production(date_from, date_to, workflow_only=True) if workflow else []
+    _, local = production_service.list_work_orders(
+        db, page_size=None, date_from=date_from, date_to=date_to, compact=True,
+    )
+    scheduler = [
+        dict(row, status_group=map_sync_production_status(row["production_status"])) for row in rows
+    ]
+    jobs = []
+    for row in scheduler:
+        reference = (row["job_card_no"] or "").strip() or f"ENQ-{row['enquiry_number'] or row['enquiry_id']}"
+        jobs.append((row["record_date"], str(row["id"]), row["status_group"],
+                     (reference, row["project_name"], row["client_name"], row["remarks"],
+                      row["confirmed_quotation_no"], row["production_status"]), row, None))
+    for order in local:
+        state = order.status.casefold()
+        group = state if state in {"completed", "cancelled", "delayed"} else "active"
+        jobs.append((order.created_at.date(), str(order.id), group,
+                     (order.work_order_number, order.title, order.customer_name, order.customer_company,
+                      order.status, order.notes), None, order))
+
+    term = (search or "").strip().casefold()
+    matches = []
+    for job in jobs:
+        _, _, group, fields, _, _ = job
+        if dashboard_filter and dashboard_filter != group and (dashboard_filter, group) != ("active", "delayed"):
+            continue
+        if term and not any(term in str(field).casefold() for field in (*fields, group) if field):
+            continue
+        matches.append(job)
+    matches.sort(key=lambda job: (job[0] or date.min, job[1]), reverse=True)
+    start = (page - 1) * page_size
+    return {"total": len(matches), "workflow": workflow, "items": [
+        {"scheduler": row, "local": order} for _, _, _, _, row, order in matches[start:start + page_size]
+    ]}
 
 
 @router.get("/registers/{register}")

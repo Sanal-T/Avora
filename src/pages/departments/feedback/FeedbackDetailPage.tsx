@@ -134,7 +134,7 @@ export function FeedbackDetailPage() {
       console.warn('Could not fetch feedback directly, checking list:', err)
       try {
         const listRes = await feedbackApi.listFeedback({ page_size: 2000 })
-        const found = listRes.items.find((item) => item.id === id || item.id.startsWith(id))
+        const found = listRes.items.find((item) => item.id === id)
         if (found) {
           setFeedback(found)
           void loadAttachments(found.id)
@@ -239,7 +239,7 @@ export function FeedbackDetailPage() {
           <span>Back to Feedback</span>
         </Link>
         <div className="flex items-center gap-2">
-          {isAwaiting && (
+          {!feedback.is_read_only && isAwaiting && (
             <Button
               variant="primary"
               size="sm"
@@ -253,7 +253,7 @@ export function FeedbackDetailPage() {
               Mark Survey Received
             </Button>
           )}
-          {!isClosed && (
+          {!feedback.is_read_only && !isClosed && (
             <Button
               variant="outline"
               size="sm"

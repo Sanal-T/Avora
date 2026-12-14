@@ -97,35 +97,38 @@ export function WorkOrderDetailPage() {
   useEffect(() => {
     if (!id) return
     setLoading(true)
-    productionApi
-      .getWorkOrder(id)
-      .then((res) => {
-        setRawWorkOrder(res)
-        const mapped = toUiWorkOrder(res)
-        setWorkOrder(mapped)
-        setTasks(mapped.tasks)
-      })
-      .catch(() => {
-        productionApi
-          .listWorkOrders({ search: id })
-          .then((res) => {
-            const found = res.items.find((item) => item.id === id || item.work_order_number === id)
-            if (found) {
-              setRawWorkOrder(found)
-              const mapped = toUiWorkOrder(found)
-              setWorkOrder(mapped)
-              setTasks(mapped.tasks)
-            } else {
-              setWorkOrder(undefined)
-              setTasks([])
-            }
-          })
-          .catch(() => {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+    const findInList = () =>
+      productionApi
+        .listWorkOrders({ search: id, page_size: 100 })
+        .then((res) => {
+          const found = res.items.find((item) => item.id === id || item.work_order_number === id)
+          if (found) {
+            setRawWorkOrder(found)
+            const mapped = toUiWorkOrder(found)
+            setWorkOrder(mapped)
+            setTasks(mapped.tasks)
+          } else {
             setWorkOrder(undefined)
             setTasks([])
+          }
+        })
+        .catch(() => {
+          setWorkOrder(undefined)
+          setTasks([])
+        })
+    ;(isUuid
+      ? productionApi
+          .getWorkOrder(id)
+          .then((res) => {
+            setRawWorkOrder(res)
+            const mapped = toUiWorkOrder(res)
+            setWorkOrder(mapped)
+            setTasks(mapped.tasks)
           })
-      })
-      .finally(() => setLoading(false))
+          .catch(findInList)
+      : findInList()
+    ).finally(() => setLoading(false))
   }, [id])
 
   // Production Slots State

@@ -5,6 +5,13 @@
 import { notifyDataMutation } from './cache'
 
 const TOKEN_KEY = 'avora_access_token'
+let sessionVersion = 0
+
+function resetSessionRequests(): void {
+  sessionVersion++
+  inFlightGetRequests.clear()
+  notifyDataMutation()
+}
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY)
@@ -12,10 +19,12 @@ export function getToken(): string | null {
 
 export function setToken(token: string): void {
   localStorage.setItem(TOKEN_KEY, token)
+  resetSessionRequests()
 }
 
 export function removeToken(): void {
   localStorage.removeItem(TOKEN_KEY)
+  resetSessionRequests()
 }
 
 export class ApiError extends Error {
@@ -33,6 +42,7 @@ export class ApiError extends Error {
 const inFlightGetRequests = new Map<string, Promise<any>>()
 
 export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const requestSession = sessionVersion
   const method = (options.method || 'GET').toUpperCase()
   const shareRequest = method === 'GET' && !options.body && !options.signal
 
@@ -75,6 +85,8 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
       if (timeoutId) clearTimeout(timeoutId)
     }
 
+    if (requestSession !== sessionVersion) throw new DOMException("Session changed", "AbortError")
+
     // If unauthorized on a protected route, clear stale token and redirect to login
     if (response.status === 401 && !endpoint.includes('/api/auth/login')) {
       removeToken()
@@ -91,6 +103,8 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
     const contentType = response.headers.get('content-type') || ''
     const isJson = contentType.includes('application/json')
     const data = isJson ? await response.json() : await response.text()
+
+    if (requestSession !== sessionVersion && response.status !== 401) throw new DOMException("Session changed", "AbortError")
 
     if (!response.ok) {
       const detail = typeof data === 'object' && data !== null && 'detail' in data ? (data as any).detail : data
@@ -109,7 +123,9 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
 
   if (shareRequest) {
     inFlightGetRequests.set(endpoint, promise)
-    const clearRequest = () => inFlightGetRequests.delete(endpoint)
+    const clearRequest = () => {
+      if (inFlightGetRequests.get(endpoint) === promise) inFlightGetRequests.delete(endpoint)
+    }
     promise.then(clearRequest, clearRequest)
   }
 
@@ -224,6 +240,9 @@ export interface EnquiryStatusHistory {
 }
 
 export interface Enquiry {
+  source_status?: string | null
+  drop_reason?: string | null
+  is_read_only?: boolean
   id: string
   enquiry_number: string
   customer_id: string
@@ -259,16 +278,17 @@ export interface EnquiryCreateInput {
 }
 
 export const enquiryApi = {
-  async list(params: { page?: number; page_size?: number; status?: string; search?: string; date_from?: string; date_to?: string; compact?: boolean } = {}): Promise<EnquiryListResponse> {
+  async list(params: { page?: number; page_size?: number; status?: string; dashboard_filter?: string; signal?: AbortSignal; search?: string; date_from?: string; date_to?: string; compact?: boolean } = {}): Promise<EnquiryListResponse> {
     const query = new URLSearchParams()
     if (params.page) query.set('page', params.page.toString())
     if (params.page_size) query.set('page_size', params.page_size.toString())
+    if (params.dashboard_filter) query.set('dashboard_filter', params.dashboard_filter)
     if (params.status && params.status !== 'all') query.set('status', params.status)
     if (params.search) query.set('search', params.search)
     if (params.date_from) query.set('date_from', params.date_from)
     if (params.date_to) query.set('date_to', params.date_to)
     if (params.compact) query.set('compact', 'true')
-    return apiFetch<EnquiryListResponse>(`/api/enquiries${query.size ? `?${query.toString()}` : ''}`)
+    return apiFetch<EnquiryListResponse>(`/api/enquiries${query.size ? `?${query.toString()}` : ''}`, { signal: params.signal })
   },
 
   async create(data: EnquiryCreateInput): Promise<Enquiry> {
@@ -479,6 +499,8 @@ export interface Installation {
 }
 
 export interface WorkOrder {
+  progress_percentage?: number
+  responsible_team?: string | null
   id: string
   work_order_number: string
   quotation_id: string | null
@@ -540,6 +562,7 @@ export interface ProductionSummaryResponse {
 }
 
 export interface WorkOrderCreateInput {
+  responsible_team?: string | null
   title: string
   priority?: string
   planned_start_date?: string | null
@@ -635,6 +658,17 @@ async function listSchedulerProduction(register: 'work-confirmed' | 'production-
 }
 
 export const productionApi = {
+  listDashboardJobs(params: { page: number; page_size: number; date_from?: string; date_to?: string; search?: string; dashboard_filter?: string; signal: AbortSignal }) {
+    const query = new URLSearchParams({ page: String(params.page), page_size: String(params.page_size) })
+    for (const key of ['date_from', 'date_to', 'search', 'dashboard_filter'] as const) {
+      const value = params[key]
+      if (value) query.set(key, value)
+    }
+    return apiFetch<{ total: number; workflow: boolean; items: { scheduler: ConfirmedProductionRecord | null; local: WorkOrder | null }[] }>(
+      `/api/dashboard/production/jobs?${query}`, { signal: params.signal },
+    )
+  },
+
   async listConfirmedWork(dateFrom?: string, dateTo?: string): Promise<ConfirmedProductionRecord[]> {
     return (await listSchedulerProduction('work-confirmed', dateFrom, dateTo)) ?? []
   },
@@ -792,6 +826,7 @@ export interface Design {
   approval_status?: string
   design_value?: number | null
   remarks?: string | null
+  drop_reason?: string | null
   estimated_hours: number | null
   actual_hours: number | null
   expected_completion_date: string | null
@@ -820,16 +855,21 @@ export interface DesignCreateInput {
 }
 
 export const designApi = {
-  async listDesigns(params: { page?: number; page_size?: number; status?: string; search?: string; date_from?: string; date_to?: string; compact?: boolean } = {}): Promise<DesignListResponse> {
+  listDesigners() {
+    return apiFetch<{ id: string; name: string }[]>('/api/designs/assignees')
+  },
+
+  async listDesigns(params: { page?: number; page_size?: number; status?: string; dashboard_filter?: string; signal?: AbortSignal; search?: string; date_from?: string; date_to?: string; compact?: boolean } = {}): Promise<DesignListResponse> {
     const query = new URLSearchParams()
     if (params.page) query.set('page', params.page.toString())
     if (params.page_size) query.set('page_size', params.page_size.toString())
+    if (params.dashboard_filter) query.set('dashboard_filter', params.dashboard_filter)
     if (params.status && params.status !== 'all') query.set('status', params.status)
     if (params.search) query.set('search', params.search)
     if (params.date_from) query.set('date_from', params.date_from)
     if (params.date_to) query.set('date_to', params.date_to)
     if (params.compact) query.set('compact', 'true')
-    return apiFetch<DesignListResponse>(`/api/designs${query.size ? `?${query.toString()}` : ''}`)
+    return apiFetch<DesignListResponse>(`/api/designs${query.size ? `?${query.toString()}` : ''}`, { signal: params.signal })
   },
 
   async createDesign(data: DesignCreateInput): Promise<Design> {
@@ -843,10 +883,13 @@ export const designApi = {
     return apiFetch<Design>(`/api/designs/${id}`)
   },
 
-  async updateStatus(id: string, status: string): Promise<Design> {
+  async updateStatus(id: string, status: string, dropReason?: string): Promise<Design> {
     return apiFetch<Design>(`/api/designs/${id}/status`, {
       method: 'POST',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(dropReason ? { drop_reason: dropReason, notes: dropReason } : {}),
+      }),
     })
   },
 }
@@ -938,6 +981,7 @@ export interface QuotationStatusUpdateInput {
 }
 
 export interface Quotation {
+  is_read_only?: boolean
   id: string
   quotation_number: string
   revision_number: number
@@ -975,17 +1019,18 @@ export interface QuotationListResponse {
 }
 
 export const quotationApi = {
-  async listQuotations(params: { page?: number; page_size?: number; status?: string; search?: string; date_from?: string; date_to?: string; compact?: boolean; include_follow_ups?: boolean } = {}): Promise<QuotationListResponse> {
+  async listQuotations(params: { page?: number; page_size?: number; status?: string; dashboard_filter?: string; signal?: AbortSignal; search?: string; date_from?: string; date_to?: string; compact?: boolean; include_follow_ups?: boolean } = {}): Promise<QuotationListResponse> {
     const query = new URLSearchParams()
     if (params.page) query.set('page', params.page.toString())
     if (params.page_size) query.set('page_size', params.page_size.toString())
+    if (params.dashboard_filter) query.set('dashboard_filter', params.dashboard_filter)
     if (params.status && params.status !== 'all') query.set('status', params.status)
     if (params.search) query.set('search', params.search)
     if (params.date_from) query.set('date_from', params.date_from)
     if (params.date_to) query.set('date_to', params.date_to)
     if (params.compact) query.set('compact', 'true')
     if (params.include_follow_ups) query.set('include_follow_ups', 'true')
-    return apiFetch<QuotationListResponse>(`/api/quotations${query.size ? `?${query.toString()}` : ''}`)
+    return apiFetch<QuotationListResponse>(`/api/quotations${query.size ? `?${query.toString()}` : ''}`, { signal: params.signal })
   },
 
   async getQuotation(id: string): Promise<Quotation> {
@@ -1038,6 +1083,7 @@ export const quotationApi = {
 // Feedback
 // ----------------------------------------------------
 export interface Feedback {
+  is_read_only?: boolean
   id: string
   source_system?: string | null
   customer_id: string
@@ -1090,7 +1136,7 @@ export interface FeedbackSummaryResponse {
 }
 
 export const feedbackApi = {
-  async listFeedback(params: { page?: number; page_size?: number; status?: string; category?: string; date_from?: string; date_to?: string } = {}): Promise<FeedbackListResponse> {
+  async listFeedback(params: { page?: number; page_size?: number; status?: string; category?: string; date_from?: string; date_to?: string; signal?: AbortSignal } = {}): Promise<FeedbackListResponse> {
     const query = new URLSearchParams()
     if (params.page) query.set('page', params.page.toString())
     if (params.page_size) query.set('page_size', params.page_size.toString())
@@ -1098,7 +1144,7 @@ export const feedbackApi = {
     if (params.category) query.set('category', params.category)
     if (params.date_from) query.set('date_from', params.date_from)
     if (params.date_to) query.set('date_to', params.date_to)
-    return apiFetch<FeedbackListResponse>(`/api/feedback${query.size ? `?${query.toString()}` : ''}`)
+    return apiFetch<FeedbackListResponse>(`/api/feedback${query.size ? `?${query.toString()}` : ''}`, { signal: params.signal })
   },
 
   async getFeedback(id: string): Promise<Feedback> {

@@ -14,7 +14,7 @@ import { cn } from '../../lib/cn'
 interface InProgressSnapshot {
   designs: Design[]
   quotations: Quotation[]
-  productions: WorkOrder[]
+  productions: (Pick<WorkOrder, "id" | "work_order_number" | "title" | "customer_name" | "customer_company" | "planned_end_date" | "progress_percentage">)[]
 }
 
 export function InProgressPage({ rangeId }: { rangeId: RangeKey }) {
@@ -26,7 +26,7 @@ export function InProgressPage({ rangeId }: { rangeId: RangeKey }) {
   const [loading, setLoading] = useState(!initialCached)
   const [designs, setDesigns] = useState<Design[]>(initialCached?.designs || [])
   const [quotations, setQuotations] = useState<Quotation[]>(initialCached?.quotations || [])
-  const [productions, setProductions] = useState<WorkOrder[]>(initialCached?.productions || [])
+  const [productions, setProductions] = useState<InProgressSnapshot["productions"]>(initialCached?.productions || [])
 
   const load = useCallback(async (force = false) => {
     if (force) {
@@ -43,20 +43,29 @@ export function InProgressPage({ rangeId }: { rangeId: RangeKey }) {
     }
 
     try {
-      const [dRes, qRes, pRes] = await Promise.all([
+      const [dRes, qRes, pRes, schedulerJobs] = await Promise.all([
         designApi.listDesigns({ page_size: 2000, status: 'In Progress', date_from: dateFrom, date_to: dateTo, compact: true }),
         quotationApi.listQuotations({ page_size: 2000, date_from: dateFrom, date_to: dateTo, compact: true }),
         productionApi.listWorkOrders({ page_size: 2000, date_from: dateFrom, date_to: dateTo, compact: true }),
+        productionApi.listProductionEnquiries(dateFrom, dateTo),
       ])
       const nextDesigns = (dRes.items || []).filter((d) => (d.status || '').toLowerCase() === 'in progress')
       const nextQuotations = (qRes.items || []).filter((q) => {
         const s = (q.status || '').toLowerCase()
         return s.includes('draft') || s.includes('sent') || s.includes('await') || s.includes('pend') || s.includes('revis')
       })
-      const nextProductions = (pRes.items || []).filter((w) => {
+      const localProductions = (pRes.items || []).filter((w) => {
         const s = (w.status || '').toLowerCase()
         return !s.includes('complet') && !s.includes('cancel')
       })
+      const nextProductions = [...localProductions, ...(schedulerJobs ?? []).filter((job) => job.status_group === 'active').map((job) => ({
+        id: `scheduler-${job.id}`,
+        work_order_number: job.job_card_no || `ENQ-${job.enquiry_number ?? job.enquiry_id}`,
+        title: job.project_name || 'Production enquiry',
+        customer_name: job.client_name,
+        planned_end_date: null,
+        progress_percentage: undefined,
+      }))]
       setDesigns(nextDesigns)
       setQuotations(nextQuotations)
       setProductions(nextProductions)
@@ -215,7 +224,7 @@ export function InProgressPage({ rangeId }: { rangeId: RangeKey }) {
                         <p className="font-semibold text-foreground">{w.title}</p>
                         <p className="text-[11px] text-muted-foreground">{w.customer_company || w.customer_name || 'Production'}</p>
                       </td>
-                      <td className="py-2.5 px-3 font-mono whitespace-nowrap">{(w as any).progress_percentage ?? 0}%</td>
+                      <td className="py-2.5 px-3 font-mono whitespace-nowrap">{w.progress_percentage == null ? '—' : `${w.progress_percentage}%`}</td>
                       <td className="py-2.5 px-3 font-mono text-muted-foreground whitespace-nowrap">{w.planned_end_date || '—'}</td>
                       <td className="py-2.5 pl-3 whitespace-nowrap">
                         <StatusBadge department="production" status="active" />

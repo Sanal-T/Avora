@@ -38,6 +38,7 @@ class Design(Base, TimestampMixin, SoftDeleteMixin):
     expected_completion_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    drop_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     enquiry: Mapped["Enquiry | None"] = relationship("Enquiry", back_populates="designs")
     project: Mapped["Project | None"] = relationship("Project", foreign_keys=[project_id])

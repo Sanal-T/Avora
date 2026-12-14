@@ -7,6 +7,7 @@ from app.models.auth import Role, User
 from app.models.design import Design
 from app.models.production import WorkOrder
 from app.models.quotation import Quotation, QuotationFollowUp
+from app.sync.source_readers import uses_original_databases
 from app.models.system import Notification
 
 
@@ -136,6 +137,21 @@ def run_reminder_checks(db: Session) -> dict[str, int]:
                 f"/quotations/{fu.quotation_id}",
             ):
                 created_count += 1
+
+    if uses_original_databases(db):
+        from app.services.attention import collect
+
+        queue = collect(db, mgmt_users[0], [], [])
+        for item in queue.items.values():
+            if item.department_id != "quotations" or not item.key.startswith("follow:") or item.priority != "High":
+                continue
+            for user in mgmt_users:
+                if _notify_if_not_sent_today(
+                    db, user.id, f"Follow-up overdue: {item.reference}",
+                    f"{item.reference} is waiting for a customer follow-up.",
+                    "follow_up", "/quotations?tab=follow_up",
+                ):
+                    created_count += 1
 
     # 2. Quotations nearing expiry
     expiring_quotes = (

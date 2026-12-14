@@ -11,7 +11,8 @@ export type UiEnquiry = {
   phone: string
   requirement: string
   source: string
-  status: 'pending' | 'qualified' | 'converted'
+  status: 'pending' | 'qualified' | 'converted' | 'dropped'
+  dropReason?: string | null
   budget: string
   assignedTo: string
   createdAt: string
@@ -27,7 +28,8 @@ export type UiDesign = {
   client: string
   designer: string
   version: string
-  status: 'pending' | 'in_progress' | 'completed'
+  status: 'pending' | 'in_progress' | 'completed' | 'dropped'
+  dropReason?: string | null
   dueDate: string
   completionRate: number
   filesCount: number

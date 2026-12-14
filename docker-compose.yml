@@ -30,6 +30,14 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg2://avora:avora@db:5432/avora
       CORS_ORIGINS: http://localhost:5173
+      SYNC_ENABLE_SCHEDULER: ${SYNC_ENABLE_SCHEDULER:-false}
+      SYNC_ENABLE_QUOTATIONS: ${SYNC_ENABLE_QUOTATIONS:-false}
+      SCHEDULER_SYNC_DATABASE_URL: ${SCHEDULER_SYNC_DATABASE_URL:-}
+      QUOTATIONS_SYNC_DATABASE_URL: ${QUOTATIONS_SYNC_DATABASE_URL:-}
+      VIDEO_FEEDBACK_INBOX_URL: ${VIDEO_FEEDBACK_INBOX_URL:-}
+      VIDEO_FEEDBACK_SYNC_TOKEN: ${VIDEO_FEEDBACK_SYNC_TOKEN:-}
+    volumes:
+      - avora_uploads:/app/uploads
     ports:
       - "8000:8000"
     depends_on:
@@ -52,3 +60,4 @@ services:
 
 volumes:
   postgres_data:
+  avora_uploads:

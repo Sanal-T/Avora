@@ -21,6 +21,30 @@ def _admin_headers(client):
     return {"Authorization": f"Bearer {res.json()['access_token']}"}
 
 
+def test_follow_up_remarks_independent_of_contact_date(client, monkeypatch):
+    def add_follow_up(queue, external):
+        queue.follow_up("follow:903", "ENQ-903", None, None)
+
+    monkeypatch.setattr(Attention, "local", add_follow_up)
+    headers = _admin_headers(client)
+    key = {"record_key": "follow:903"}
+    dates = "/api/dashboard/attention-dates"
+    remarks = "/api/dashboard/follow-up-remarks"
+
+    def read():
+        rows = client.get(dates + "?department=quotations", headers=headers).json()["items"]
+        return next(row for row in rows if row["key"] == key["record_key"])
+
+    for note in ("Call back", "Client confirmed"):
+        assert client.put(remarks, headers=headers, json={**key, "remarks": note}).status_code == 200
+        assert read()["remarks"] == note
+    for day in ("2026-12-12", None):
+        assert client.put(dates, headers=headers, json={**key, "event_date": day}).status_code == 200
+        assert read()["remarks"] == "Client confirmed"
+    assert client.put(remarks, headers=headers, json={**key, "remarks": ""}).status_code == 200
+    assert read()["remarks"] == ""
+
+
 def test_recent_design_window(db_session):
     now = datetime(2026, 12, 12, 14, 43, tzinfo=IST)
     queue = Attention(db_session, User(is_superuser=True), [], [], now=now)
@@ -50,7 +74,7 @@ def test_attention_thresholds_missing_dates_and_deduplication(db_session, monkey
     # Stale local design matching Scheduler task #718 (completed locally? no, still In Progress locally, completed in scheduler!)
     stale_local = Design(
         design_number="D-0718",
-        title="Stale Local Copy",
+        title="Completed Linked Task",
         status="In Progress",
         expected_completion_date=date(2026, 12, 1),
     )

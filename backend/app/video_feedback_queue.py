@@ -69,13 +69,13 @@ class FeedbackQueue:
         router = APIRouter(prefix="/api/feedback-sync", dependencies=[Depends(authorize)])
 
         @router.get("/pending")
-        def pending(response: Response) -> list[dict]:
+        def pending(response: Response, after: str = "") -> list[dict]:
             response.headers.update(PRIVATE_HEADERS)
             with closing(self.connect()) as db:
                 rows = db.execute("""
                     SELECT submission_id, received_at, name, division, job_card, rating, comments, suggestions, size
-                    FROM submissions WHERE video IS NOT NULL ORDER BY id LIMIT 8
-                """).fetchall()
+                    FROM submissions WHERE video IS NOT NULL AND submission_id > ? ORDER BY submission_id LIMIT 8
+                """, (after,)).fetchall()
             return [dict(row) for row in rows]
 
         @router.get("/{submission_id}/video")

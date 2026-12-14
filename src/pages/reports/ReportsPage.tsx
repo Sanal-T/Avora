@@ -3,25 +3,53 @@ import { Download } from 'lucide-react'
 import { PageContainer, PageHeader } from '../../components/shared/PageHeader'
 import { Card } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
-import { reportsApi } from '../../lib/api'
+import { apiFetch, reportsApi } from '../../lib/api'
+import { toast } from '../../lib/toast'
 import { getCachedData, setCachedData } from '../../lib/cache'
+import { rangeDates } from '../../lib/dates'
+import type { RangeKey } from '../../data/dashboard'
 
-export function ReportsPage() {
-  const [summary, setSummary] = useState<any>(() => getCachedData('reports:summary'))
-  const [loading, setLoading] = useState(() => !getCachedData('reports:summary'))
+export function ReportsPage({ rangeId }: { rangeId: RangeKey }) {
+  const { dateFrom, dateTo } = rangeDates(rangeId)
+  const params = new URLSearchParams()
+  if (dateFrom) params.set('date_from', dateFrom)
+  if (dateTo) params.set('date_to', dateTo)
+  const query = params.toString()
+  const cacheKey = `reports:summary:${query}`
+  const [summary, setSummary] = useState<unknown>(() => getCachedData(cacheKey))
+  const [loading, setLoading] = useState(() => !getCachedData(cacheKey))
 
   useEffect(() => {
+    let active = true
+    const cached = getCachedData(cacheKey)
+    setSummary(cached)
+    setLoading(!cached)
     reportsApi
-      .getSummary()
+      .getSummary(dateFrom, dateTo)
       .then((res) => {
-        setCachedData('reports:summary', res)
+        if (!active) return
+        setCachedData(cacheKey, res)
         setSummary(res)
       })
-      .finally(() => setLoading(false))
-  }, [])
+      .catch((error) => {
+        if (active) toast.error('Reports unavailable', error instanceof Error ? error.message : 'Try again.')
+      })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [cacheKey, dateFrom, dateTo])
 
-  const downloadCsv = (endpoint: string) => {
-    window.open(`/api/reports/${endpoint}/export`, '_blank')
+  const downloadCsv = async (endpoint: string) => {
+    try {
+      const csv = await apiFetch<string>(`/api/reports/${endpoint}/export?${query}`)
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${endpoint}_report.csv`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      toast.error('Export failed', error instanceof Error ? error.message : 'Try again.')
+    }
   }
 
   return (

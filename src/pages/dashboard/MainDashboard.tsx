@@ -109,9 +109,9 @@ export const MainDashboard = memo(function MainDashboard({
   const quotationDept = overview.departments?.find((d) => d.id === 'quotations')
   const companyKpis = useMemo(() => [
     {
-      label: 'Active Pipeline Value',
+      label: 'Total Quotation Value',
       value: snapshot.active_pipeline_value || '₹0',
-      sub: 'Open commercial proposals',
+      sub: 'All quotations in selected period',
       variant: 'primary' as const,
       glowColor: '24 95 53',
       glowColors: ['#f97316', '#ea580c', '#fb923c'],
@@ -351,13 +351,25 @@ export const MainDashboard = memo(function MainDashboard({
                   </div>
 
                   {/* Supporting Metrics */}
-                  <div className="mt-4 grid grid-cols-3 divide-x divide-border border-t border-border pt-3">
-                    {dept.metrics.map(([label, val]) => (
-                      <div key={label} className="px-2 first:pl-0 last:pr-0">
-                        <p className="text-[11px] text-muted-foreground truncate">{label}</p>
-                        <p className="font-semibold text-sm text-foreground tabular-nums truncate">{val}</p>
-                      </div>
-                    ))}
+                  <div
+                    className={cn(
+                      'mt-4 grid divide-x divide-border border-t border-border pt-3',
+                      dept.metrics.length === 4 ? 'grid-cols-4' : 'grid-cols-3',
+                    )}
+                  >
+                    {dept.metrics.map(([label, val]) => {
+                      const isDropped = label.toLowerCase() === 'dropped'
+                      return (
+                        <div key={label} className="px-2 first:pl-0 last:pr-0">
+                          <p className={cn('text-[11px] truncate', isDropped ? 'text-danger font-medium' : 'text-muted-foreground')}>
+                            {label}
+                          </p>
+                          <p className={cn('font-semibold text-sm tabular-nums truncate', isDropped ? 'text-danger' : 'text-foreground')}>
+                            {val}
+                          </p>
+                        </div>
+                      )
+                    })}
                   </div>
                 </div>
 

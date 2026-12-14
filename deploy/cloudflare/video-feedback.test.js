@@ -59,6 +59,7 @@ test('accepts complete videos, protects the inbox and keeps a receipt after impo
   const [entry] = await (await request(pending, { headers: auth })).json()
   assert.equal(entry.rating, 5)
   assert.equal(entry.chunk_count, 2)
+  assert.deepEqual(await (await request(`${pending}?after=${id}`, { headers: auth })).json(), [])
   const path = `/api/feedback-sync/${id}`
   const insecurePage = await worker.fetch(new Request('http://feedback.example.test/'), env)
   assert.equal(insecurePage.status, 308)

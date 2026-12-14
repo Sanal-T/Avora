@@ -18,7 +18,7 @@ from sqlalchemy import (
     Uuid,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, query_expression
 from sqlalchemy.types import JSON
 
 from app.db.base import Base, utc_now
@@ -205,6 +205,7 @@ class SyncEnquiry(Base):
     workflow_stage: Mapped[str | None] = mapped_column(String(64), nullable=True)
     priority: Mapped[str | None] = mapped_column(String(32), nullable=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    drop_reason: Mapped[str | None] = query_expression()
     linked_task_source_pk: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     linked_task_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     linked_quotation_source_pk: Mapped[str | None] = mapped_column(String(128), nullable=True)

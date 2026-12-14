@@ -200,12 +200,30 @@ def update_labour_request_status(db: Session, request_id: uuid.UUID, data: Labou
 
 
 def assign_worker_to_request(db: Session, request_id: uuid.UUID, data: LabourAssignmentCreate) -> LabourRequestRead:
-    req = db.query(LabourRequest).filter(LabourRequest.id == request_id).first()
+    req = db.query(LabourRequest).filter(LabourRequest.id == request_id).with_for_update().first()
     if not req:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Labour request not found.")
-    worker = db.query(Worker).filter(Worker.id == data.worker_id).first()
+    if req.status != "Approved":
+        raise HTTPException(409, "Approve the labour request before assigning workers.")
+    if data.end_date and data.end_date < data.start_date:
+        raise HTTPException(422, "Assignment end date must be on or after its start date.")
+    worker = db.query(Worker).filter(Worker.id == data.worker_id).with_for_update().first()
     if not worker:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Worker not found.")
+
+    if not worker.is_active or worker.status in {"Inactive", "On Leave"}:
+        raise HTTPException(409, "Worker is unavailable.")
+    active = db.query(LabourAssignment).filter(LabourAssignment.status.in_(["Assigned", "Active", "Completed"]))
+    if active.filter(LabourAssignment.labour_request_id == req.id).count() >= req.required_workers_count:
+        raise HTTPException(409, "The labour request already has the required workers.")
+    overlap = active.filter(
+        LabourAssignment.worker_id == worker.id,
+        LabourAssignment.status != "Completed",
+        LabourAssignment.start_date <= (data.end_date or date.max),
+        (LabourAssignment.end_date.is_(None) | (LabourAssignment.end_date >= data.start_date)),
+    ).first()
+    if overlap:
+        raise HTTPException(409, "Worker already has an overlapping assignment.")
 
     assignment = LabourAssignment(
         labour_request_id=req.id,

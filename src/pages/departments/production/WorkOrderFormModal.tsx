@@ -47,8 +47,8 @@ export function WorkOrderFormModal({
   const [stage, setStage] = useState<MockWorkOrder['stage']>('Cutting')
   const [priority, setPriority] = useState<MockWorkOrder['priority']>('medium')
   const [leadWorker, setLeadWorker] = useState('')
-  const [startDate, setStartDate] = useState('2026-11-20')
-  const [deliveryDate, setDeliveryDate] = useState('2026-11-28')
+  const [startDate, setStartDate] = useState('')
+  const [deliveryDate, setDeliveryDate] = useState('')
 
   // Fetch live workers for supervisor dropdown
   useEffect(() => {
@@ -64,8 +64,8 @@ export function WorkOrderFormModal({
 
   // Production Slot specific fields
   const [slotBay, setSlotBay] = useState<ProductionBay>('CNC Bay 1')
-  const [slotStartDate, setSlotStartDate] = useState('2026-11-20')
-  const [slotEndDate, setSlotEndDate] = useState('2026-11-25')
+  const [slotStartDate, setSlotStartDate] = useState('')
+  const [slotEndDate, setSlotEndDate] = useState('')
   const [slotStartTime, setSlotStartTime] = useState('08:00')
   const [slotEndTime, setSlotEndTime] = useState('17:00')
   const [slotCapacityHours, setSlotCapacityHours] = useState(32)
@@ -125,34 +125,21 @@ export function WorkOrderFormModal({
     setLoading(true)
 
     try {
-      // 1. Resolve or create customer in PostgreSQL
-      let customerId = ''
-      try {
-        const custRes = await customerApi.list({ search: client.trim() })
-        if (custRes.items && custRes.items.length > 0) {
-          customerId = custRes.items[0].id
-        }
-      } catch {}
+      const selectedCustomer = client.trim().toLowerCase()
+      const customers = await customerApi.list({ search: client.trim() })
+      const exact = customers.items.filter((customer) =>
+        [customer.customer_code, customer.name].some((value) => value?.trim().toLowerCase() === selectedCustomer),
+      )
+      if (exact.length !== 1) throw new Error('Enter an existing customer code or a unique exact customer name.')
+      const customerId = exact[0].id
 
-      if (!customerId) {
-        const createdCust = await customerApi.create({
-          customer_code: `CUST-${Date.now().toString().slice(-4)}`,
-          name: client.trim(),
-          company_name: client.trim(),
-          email: `${client.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'client'}@example.com`,
-        })
-        customerId = createdCust.id
-      }
-
-      // 2. Resolve quotation if linked
       let quotationId: string | null = null
-      if (quotationCode && quotationCode.trim() !== 'DIRECT') {
-        try {
-          const qRes = await quotationApi.listQuotations({ search: quotationCode.trim() })
-          if (qRes.items && qRes.items.length > 0) {
-            quotationId = qRes.items[0].id
-          }
-        } catch {}
+      const reference = quotationCode.trim()
+      if (reference && reference.toUpperCase() !== 'DIRECT') {
+        const quotations = await quotationApi.listQuotations({ search: reference })
+        const quote = quotations.items.find((item) => item.quotation_number.toLowerCase() === reference.toLowerCase())
+        if (!quote) throw new Error('Enter an exact quotation number.')
+        if (!quote.is_read_only) quotationId = quote.id
       }
 
       // 3. Create work order in PostgreSQL
@@ -164,7 +151,8 @@ export function WorkOrderFormModal({
         priority: priorityCap,
         planned_start_date: startDate,
         planned_end_date: deliveryDate,
-        notes: `Supervisor: ${leadWorker}. Stage: ${stage}`,
+        responsible_team: leadWorker || null,
+        notes: [`Stage: ${stage}`, quotationId === null && reference ? `Quotation: ${reference}` : ''].filter(Boolean).join('. '),
       })
 
       const newWorkOrder: MockWorkOrder = {

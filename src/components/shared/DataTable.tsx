@@ -34,6 +34,7 @@ export type QuickFilterTab = {
   id: string
   label: string
   count?: number
+  tone?: 'danger'
 }
 
 export type FilterField = {
@@ -260,9 +261,13 @@ export function DataTable<T extends Record<string, any>>({
                   }}
                   className={cn(
                     'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition cursor-pointer',
-                    active
-                      ? 'bg-primary-soft text-primary-text font-semibold'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                    tab.tone === 'danger'
+                      ? active
+                        ? 'bg-danger text-white font-semibold shadow-xs'
+                        : 'bg-danger-soft/60 text-danger border border-danger/30 hover:bg-danger-soft'
+                      : active
+                        ? 'bg-primary-soft text-primary-text font-semibold'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                   )}
                 >
                   {tab.label}
@@ -270,7 +275,13 @@ export function DataTable<T extends Record<string, any>>({
                     <span
                       className={cn(
                         'rounded-full px-1.5 py-0.2 text-[10px]',
-                        active ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+                        tab.tone === 'danger'
+                          ? active
+                            ? 'bg-white/20 text-white'
+                            : 'bg-danger/15 text-danger'
+                          : active
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-muted text-muted-foreground',
                       )}
                     >
                       {tab.count}

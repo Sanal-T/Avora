@@ -409,7 +409,7 @@ def test_real_trace_quotation_math_pii_and_mapping_guarantees(sync_env):
                 ) VALUES (
                     42, 'Signage', 'POLSON BAKERS', 'POLSON BAKERS', '9847000001', 'ambig@client.test',
                     :uid, 'Niranjan Bose', '', 81394,
-                    'JC-4170', 'Confirmed', :tid, :qid, :wcid
+                    'JC-4170', 'Production', :tid, :qid, :wcid
                 )
                 """
             ),
@@ -683,7 +683,18 @@ def test_duplicate_out_of_order_delete_recreate_crash_outage_and_retry(sync_env)
     worker.poll_source_once(SOURCE_QUOTATIONS)
 
 
-def test_fastapi_readonly_enforcement_and_status_endpoints(sync_env):
+def test_fastapi_readonly_enforcement_and_status_endpoints(sync_env, monkeypatch):
+    from app.api.routes import sync_mirrors
+    from app.services import attention
+    from app.sync import source_readers
+    from app.sync.mapper import SOURCE_QUOTATIONS
+
+    def fixture_source_engine(source):
+        return sync_env["qm_eng"] if source == SOURCE_QUOTATIONS else sync_env["dts_eng"]
+
+    for module in (source_readers, sync_mirrors, attention):
+        monkeypatch.setattr(module, "source_engine", fixture_source_engine)
+        monkeypatch.setattr(module, "source_enabled", lambda source: True)
     """
     Verify Avora FastAPI exposes /api/sync/* read endpoints and enforces read-only
     access (PUT/PATCH/DELETE rejected with 405 Method Not Allowed).
@@ -744,7 +755,7 @@ def test_fastapi_readonly_enforcement_and_status_endpoints(sync_env):
         r_dept_enq = client.get("/api/enquiries", headers=headers)
         assert r_dept_enq.status_code == 200
         assert r_dept_enq.json()["total"] >= 1
-        assert r_dept_enq.json()["items"][0]["is_read_only"] is True
+        assert all(item["is_read_only"] for item in r_dept_enq.json()["items"])
 
         r_dept_q = client.get("/api/quotations", headers=headers)
         assert r_dept_q.status_code == 200
