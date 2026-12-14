@@ -148,7 +148,7 @@ class Attention:
         self.slots: dict[str, list[ProductionSlot]] = {}
         self.scheduled_cards: set[str] = set()
         self.closed_jobs: set[str] = set()
-        self.scheduler_task_numbers: set[str] = set()
+        self.scheduler_task_titles: dict[str, str | None] = {}
         self.unavailable_sources: list[str] = []
 
     def mark_unavailable(self, source_name: str):
@@ -262,7 +262,7 @@ class Attention:
         for task in tasks:
             tid = task["id"]
             tasks_by_id[tid] = task
-            self.scheduler_task_numbers.add(f"D-{int(tid):04d}")
+            self.scheduler_task_titles[f"D-{int(tid):04d}"] = task["title"]
 
         linked = set()
         for row in enquiries:
@@ -283,7 +283,7 @@ class Attention:
                 due = day_end(row["target_date"])
                 owner = row["designer_name"]
                 if due is None and linked_task is not None:
-                    if map_sync_design_status(linked_task["status"]) not in ("Completed", "Cancelled") and linked_task["deadline_at"]:
+                    if map_sync_design_status(linked_task["status"]) not in ("Completed", "Cancelled", "Dropped") and linked_task["deadline_at"]:
                         due = parse_ist_datetime(linked_task["deadline_at"])
                         owner = owner or linked_task["name"]
                 if due is not None:
@@ -317,7 +317,7 @@ class Attention:
                     self.follow_up(f"follow:{pk}", ref, None, parse_date(row["follow_up_date"]), **fields)
 
         for task in tasks:
-            if task["id"] in linked or not task["deadline_at"] or map_sync_design_status(task["status"]) in ("Completed", "Cancelled"):
+            if task["id"] in linked or not task["deadline_at"] or map_sync_design_status(task["status"]) in ("Completed", "Cancelled", "Dropped"):
                 continue
             self.add(f"task:{task['id']}", "designs", "Design deadline", f"TSK-{task['id']}",
                      project=task["title"], owner=task["name"], status=task["status"],
@@ -409,9 +409,9 @@ class Attention:
                          level="High", client=row.customer.name if row.customer else "", project=row.requirement_summary, status=row.status,
                          owner=name(row.assigned_employee), due=parse_ist_datetime(row.updated_at) + timedelta(hours=self.settings.attention_enquiry_hours))
         for design in self.db.query(Design).options(joinedload(Design.assigned_designer)).filter_by(is_deleted=False):
-            if external and design.design_number in self.scheduler_task_numbers:
+            if external and design.title and design.title == self.scheduler_task_titles.get(design.design_number):
                 continue
-            if normalized(design.status) in ("approved", "completed", "cancelled", "rejected") or design.completed_at:
+            if normalized(design.status) in ("approved", "completed", "cancelled", "rejected", "dropped") or design.completed_at:
                 continue
             fields = dict(project=design.title, owner=name(design.assigned_designer), status=design.status)
             self.add(f"design:{design.id}", "designs", "Design deadline", design.design_number,

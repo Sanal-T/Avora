@@ -74,7 +74,7 @@ def test_attention_thresholds_missing_dates_and_deduplication(db_session, monkey
     # Stale local design matching Scheduler task #718 (completed locally? no, still In Progress locally, completed in scheduler!)
     stale_local = Design(
         design_number="D-0718",
-        title="Stale Local Copy",
+        title="Completed Linked Task",
         status="In Progress",
         expected_completion_date=date(2026, 12, 1),
     )

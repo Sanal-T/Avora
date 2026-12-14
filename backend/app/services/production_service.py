@@ -140,7 +140,7 @@ def _to_work_order_read(wo: WorkOrder, include_details: bool = True) -> WorkOrde
 def list_work_orders(
     db: Session,
     page: int = 1,
-    page_size: int = 20,
+    page_size: int | None = 20,
     status_filter: str | None = None,
     search: str | None = None,
     date_from: date | None = None,
@@ -173,14 +173,11 @@ def list_work_orders(
                 selectinload(WorkOrder.updates).joinedload(ProductionUpdate.updated_by),
             ]
         )
-    items = (
-        query.options(*options)
-        .order_by(WorkOrder.created_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-        .all()
-    )
-    total = len(items) if page == 1 and len(items) < page_size else query.count()
+    ordered = query.options(*options).order_by(WorkOrder.created_at.desc(), WorkOrder.id.desc())
+    if page_size is not None:
+        ordered = ordered.offset((page - 1) * page_size).limit(page_size)
+    items = ordered.all()
+    total = len(items) if page_size is None or (page == 1 and len(items) < page_size) else query.count()
     return total, [_to_work_order_read(item, include_details=not compact) for item in items]
 
 
@@ -578,7 +575,7 @@ def complete_production_and_transfer_to_accounts(
         raise
 
 
-def get_production_summary(db: Session, date_from: date | None = None, date_to: date | None = None) -> ProductionSummaryResponse:
+def get_production_summary(db: Session, date_from: date | None = None, date_to: date | None = None, *, native_only: bool = False) -> ProductionSummaryResponse:
     query = db.query(WorkOrder).filter(WorkOrder.is_deleted == False)
     if date_from:
         query = query.filter(WorkOrder.created_at >= datetime.combine(date_from, time.min, tzinfo=timezone.utc))
@@ -605,7 +602,7 @@ def get_production_summary(db: Session, date_from: date | None = None, date_to: 
 
     stats = query.with_entities(
         func.count(WorkOrder.id),
-        func.count(case((WorkOrder.status.in_(["Scheduled", "In Progress"]), 1))),
+        func.count(case((WorkOrder.status.notin_(["Completed", "Cancelled"]), 1))),
         func.count(case((WorkOrder.status == "Completed", 1))),
         func.count(case((delayed_cond, 1))),
         func.count(case((on_time_cond, 1))),
@@ -613,7 +610,7 @@ def get_production_summary(db: Session, date_from: date | None = None, date_to: 
 
     from app.sync.mirror_readers import get_sync_production_counts
 
-    sync_prod = get_sync_production_counts(db, date_from=date_from, date_to=date_to)
+    sync_prod = dict(total=0, active=0, completed=0) if native_only else get_sync_production_counts(db, date_from=date_from, date_to=date_to)
     total = (stats[0] if stats else 0) + sync_prod["total"]
     active = (stats[1] if stats else 0) + sync_prod["active"]
     native_completed = stats[2] if stats else 0

@@ -144,6 +144,7 @@ const inFlightOverviewRequests = new Map<string, Promise<DashboardOverviewRespon
 const CACHE_TTL_MS = 60_000 // 60 seconds TTL
 
 onDataMutation(() => {
+  inFlightOverviewRequests.clear()
   overviewCache.clear()
 })
 

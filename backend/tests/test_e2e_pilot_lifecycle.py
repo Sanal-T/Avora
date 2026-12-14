@@ -15,7 +15,7 @@ from app.schemas.enquiry import EnquiryCreate, EnquiryStatusUpdate
 from app.schemas.design import DesignCreate, DesignStatusUpdate, DesignVersionCreate
 from app.schemas.quotation import QuotationCreate, QuotationItemCreate, QuotationStatusUpdate
 from app.schemas.production import ProductionTaskCreate, ProductionTaskUpdate, WorkOrderStatusUpdate
-from app.schemas.labour import WorkerCreate, LabourRequestCreate, LabourAssignmentCreate
+from app.schemas.labour import WorkerCreate, LabourRequestCreate, LabourAssignmentCreate, LabourRequestStatusUpdate
 from app.schemas.feedback import FeedbackCreate, FeedbackUpdate
 from app.services import (
     customer_service,
@@ -233,6 +233,9 @@ def test_complete_end_to_end_pilot_lifecycle(db_session):
     assert labour_req.status == "Pending"
 
     # Assign worker to request
+    labour_service.update_labour_request_status(
+        db_session, labour_req.id, LabourRequestStatusUpdate(status="Approved"),
+    )
     assigned_req = labour_service.assign_worker_to_request(
         db_session,
         labour_req.id,

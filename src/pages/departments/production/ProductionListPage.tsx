@@ -20,13 +20,7 @@ function toUiWorkOrder(wo: WorkOrder): MockWorkOrder {
   else if (st.includes('cutting')) stage = 'Cutting'
   else if (st.includes('finish')) stage = 'Finishing'
 
-  let completionRate = 45
-  if (status === 'completed') completionRate = 100
-  else if (st.includes('progress')) completionRate = 65
-  else if (wo.tasks && wo.tasks.length > 0) {
-    const done = wo.tasks.filter((t) => t.status === 'Completed').length
-    completionRate = Math.round((done / wo.tasks.length) * 100)
-  }
+  const completionRate = status === 'completed' ? 100 : (wo.progress_percentage ?? 0)
 
   return {
     id: wo.id,
@@ -38,7 +32,7 @@ function toUiWorkOrder(wo: WorkOrder): MockWorkOrder {
     priority: (wo.priority?.toLowerCase() as any) || 'medium',
     stage,
     completionRate,
-    leadWorker: 'Production Lead',
+    leadWorker: wo.responsible_team || 'Unassigned',
     startDate: wo.planned_start_date || wo.actual_start_date || 'In Progress',
     deliveryDate: wo.planned_end_date || 'TBD',
     tasks: (wo.tasks || []).map((t) => ({

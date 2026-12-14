@@ -1,19 +1,51 @@
 import type { ApiActionItem } from '../data/dashboardApi'
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 export function getAttentionRecordPath(item: ApiActionItem): string {
   const ref = (item.reference || '').trim()
   switch (item.department_id) {
     case 'enquiries':
-      return ref ? `/enquiries?search=${encodeURIComponent(ref)}` : '/enquiries'
+      if (item.key.startsWith('local-enquiry:')) {
+        return `/enquiries/${encodeURIComponent(item.key.slice('local-enquiry:'.length))}`
+      }
+      return ref ? `/enquiries/${encodeURIComponent(ref)}` : '/enquiries'
     case 'designs':
-      return ref ? `/designs?search=${encodeURIComponent(ref)}` : '/designs'
-    case 'quotations':
+      if (item.key.startsWith('design:')) {
+        return `/designs/${encodeURIComponent(item.key.slice('design:'.length))}`
+      }
+      if (item.key.startsWith('local-approval:')) {
+        return `/designs/${encodeURIComponent(item.key.slice('local-approval:'.length))}`
+      }
+      if (item.key.startsWith('approval:')) {
+        return ref ? `/enquiries/${encodeURIComponent(ref)}` : '/enquiries'
+      }
+      return ref ? `/designs/${encodeURIComponent(ref)}` : '/designs'
+    case 'quotations': {
+      if (item.key.startsWith('local-follow:')) {
+        return `/quotations/${encodeURIComponent(item.key.slice('local-follow:'.length))}`
+      }
+      const enquiryRef = ref.split(' / ')[0]?.trim()
+      if (enquiryRef) {
+        return `/enquiries/${encodeURIComponent(enquiryRef)}`
+      }
       if (item.key.startsWith('handoff:')) {
         return '/quotations?tab=sent_to_production'
       }
-      return ref ? `/quotations?search=${encodeURIComponent(ref.split(' / ')[0])}` : '/quotations'
+      return '/quotations'
+    }
     case 'production':
-      if (item.key.startsWith('job:') || item.key.startsWith('slot:')) {
+      if (item.key.startsWith('order:')) {
+        return `/production/${encodeURIComponent(item.key.slice('order:'.length))}`
+      }
+      if (item.key.startsWith('job:')) {
+        const jobKey = item.key.slice('job:'.length)
+        if (UUID_RE.test(jobKey)) {
+          return `/production/${encodeURIComponent(jobKey)}`
+        }
+        return '/production?tab=calendar'
+      }
+      if (item.key.startsWith('slot:')) {
         return '/production?tab=calendar'
       }
       return ref ? `/production?search=${encodeURIComponent(ref)}` : '/production'
@@ -22,8 +54,9 @@ export function getAttentionRecordPath(item: ApiActionItem): string {
       return ref ? `/accounts?ledger=${ledger}&search=${encodeURIComponent(ref)}` : `/accounts?ledger=${ledger}`
     }
     case 'feedback':
-      if (item.key.startsWith('feedback:')) {
-        return `/feedback/${item.key.slice('feedback:'.length)}`
+      if (item.key.startsWith('feedback:') || item.key.startsWith('complaint:')) {
+        const target = item.key.startsWith('feedback:') ? item.key.slice('feedback:'.length) : item.key
+        return `/feedback/${encodeURIComponent(target)}`
       }
       return ref ? `/feedback?search=${encodeURIComponent(ref)}` : '/feedback'
     default:

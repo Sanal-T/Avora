@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   RefreshCw,
+  Ban,
 } from 'lucide-react'
 import { PageContainer, PageHeader } from '../../components/shared/PageHeader'
 import { Button } from '../../components/ui/Button'
@@ -51,6 +52,7 @@ interface DashboardRecord {
   priority?: string
   siteLocation?: string
   approvalStatus?: string
+  dropReason?: string
   sourceStatus?: string
   link?: string
   schedulerLink?: string
@@ -71,6 +73,7 @@ function normalizeFilterKey(label: string): string {
   if (l.includes('convert')) return 'converted'
   if (l.includes('approv')) return 'approved'
   if (l.includes('complet')) return 'completed'
+  if (l.includes('drop')) return 'dropped'
   if (l.includes('progress')) return 'in_progress'
   if (l.includes('active')) return 'active'
   if (l.includes('delay')) return 'delayed'
@@ -83,11 +86,11 @@ function normalizeFilterKey(label: string): string {
 
 interface CachedDepartmentRecords {
   records: DashboardRecord[]
+  total?: number
   rawQuotations?: Quotation[]
   rawFeedback?: any[]
   feedbackFiles?: Record<string, { id: string; file_name: string }[]>
   rawProduction?: any[]
-  workflowProduction?: boolean
 }
 
 export function DepartmentDashboardPage({
@@ -104,9 +107,24 @@ export function DepartmentDashboardPage({
   const meta = DEPARTMENT_META[departmentId]
   const Icon = meta.icon
 
-  const { dateFrom, dateTo } = rangeDates(rangeId)
+  const focusedDesign = departmentId === 'designs' ? searchParams.get('focus') : null
+  const { dateFrom, dateTo } = rangeDates(focusedDesign ? 'all' : rangeId)
   const summaryCacheKey = `dept-summary:${departmentId}:${rangeId}:${dateFrom || ''}:${dateTo || ''}`
-  const recordsCacheKey = `dept-records:${departmentId}:${dateFrom || ''}:${dateTo || ''}`
+  const [selectedFilter, setSelectedFilter] = useState<string>(() => searchParams.get('status') || 'all')
+  const [searchQuery, setSearchQuery] = useState(() => focusedDesign || searchParams.get('search') || '')
+  const [page, setPage] = useState(1)
+  const pageSize = 10
+  const pagedRegister = ['enquiries', 'designs', 'quotations', 'production', 'feedback'].includes(departmentId)
+  const [searchTerm, setSearchTerm] = useState(searchQuery.trim())
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearchTerm(searchQuery.trim()), 180)
+    return () => window.clearTimeout(timer)
+  }, [searchQuery])
+  useEffect(() => setPage(1), [dateFrom, dateTo, departmentId])
+
+  const [feedbackTab, setFeedbackTab] = useState<'all' | 'Interior' | 'Exterior' | 'Signage'>('all')
+  const viewCacheKey = JSON.stringify([searchParams.get('tab'), feedbackTab])
+  const recordsCacheKey = `dept-records:${departmentId}:${dateFrom || ''}:${dateTo || ''}:${pagedRegister ? JSON.stringify([page, selectedFilter, searchTerm, focusedDesign, viewCacheKey]) : ''}`
 
   const initialSummary = getCachedData<any>(summaryCacheKey)
   const initialRecords = getCachedData<CachedDepartmentRecords>(recordsCacheKey)
@@ -120,6 +138,7 @@ export function DepartmentDashboardPage({
     trend: string
   } | null>(initialSummary)
 
+  const [serverTotal, setServerTotal] = useState(initialRecords?.total)
   const [records, setRecords] = useState<DashboardRecord[]>(initialRecords?.records || [])
   const [rawQuotations, setRawQuotations] = useState<Quotation[]>(initialRecords?.rawQuotations || [])
   const [quotationTab, setQuotationTab] = useState<'overview' | 'follow_up' | 'sent_to_production'>(() => {
@@ -131,12 +150,12 @@ export function DepartmentDashboardPage({
   const [productionEnquiryError, setProductionEnquiryError] = useState(false)
   const showSentToProduction = departmentId === 'quotations' && quotationTab === 'sent_to_production'
   const [rawFeedback, setRawFeedback] = useState<any[]>(initialRecords?.rawFeedback || [])
-  const [feedbackTab, setFeedbackTab] = useState<'all' | 'Interior' | 'Exterior' | 'Signage'>('all')
   const [feedbackFiles, setFeedbackFiles] = useState<Record<string, { id: string; file_name: string }[]>>(
     initialRecords?.feedbackFiles || {},
   )
   const [rawProduction, setRawProduction] = useState<any[]>(initialRecords?.rawProduction || [])
-  const [workflowProduction, setWorkflowProduction] = useState(initialRecords?.workflowProduction)
+  const designTab = searchParams.get('tab') === 'dropped' ? 'dropped' : 'overview'
+  const showDroppedDesigns = departmentId === 'designs' && designTab === 'dropped'
   const productionTab = searchParams.get('tab') === 'calendar' ? 'calendar' : 'overview'
   const [scheduleDate, setScheduleDate] = useState('')
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date())
@@ -152,17 +171,13 @@ export function DepartmentDashboardPage({
   const refreshingRecords = loadingRecords || (showSentToProduction && loadingProductionEnquiries)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
-  const [selectedFilter, setSelectedFilter] = useState<string>(() => searchParams.get('status') || 'all')
-  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '')
   const [attentionMessage, setAttentionMessage] = useState('Loading follow-ups…')
   const [attentionDates, setAttentionDates] = useState<ApiActionItem[]>([])
   const [savingAttentionKey, setSavingAttentionKey] = useState<string | null>(null)
-  const [page, setPage] = useState(1)
-  const pageSize = 10
   const handledRefreshRef = useRef(0)
 
   useEffect(() => {
-    const q = searchParams.get('search')
+    const q = focusedDesign || searchParams.get('search')
     if (q !== null) {
       setSearchQuery(q)
       setPage(1)
@@ -320,6 +335,7 @@ export function DepartmentDashboardPage({
   // Load actual department data with instant SWR hydration + fast compact backend fetch
   useEffect(() => {
     let isMounted = true
+    const controller = new AbortController()
     const isManualRefresh = refreshTrigger !== handledRefreshRef.current
     handledRefreshRef.current = refreshTrigger
 
@@ -330,32 +346,40 @@ export function DepartmentDashboardPage({
     const cached = !isManualRefresh ? getCachedData<CachedDepartmentRecords>(recordsCacheKey) : null
     if (cached) {
       setRecords(cached.records)
+      setServerTotal(cached.total)
       if (cached.rawQuotations) setRawQuotations(cached.rawQuotations)
       if (cached.rawFeedback) setRawFeedback(cached.rawFeedback)
       if (cached.feedbackFiles) setFeedbackFiles(cached.feedbackFiles)
       if (cached.rawProduction) setRawProduction(cached.rawProduction)
-      setWorkflowProduction(cached.workflowProduction)
       setLoadingRecords(false)
     } else {
-      setWorkflowProduction(undefined)
       setLoadingRecords(true)
     }
     setLoadError(null)
 
     const fetchRecords = async (): Promise<CachedDepartmentRecords> => {
+      const registerQuery = {
+        page, page_size: pageSize, date_from: dateFrom, date_to: dateTo, compact: true,
+        search: searchTerm || undefined,
+        dashboard_filter: showDroppedDesigns ? 'dropped' : (selectedFilter === 'all' ? undefined : selectedFilter),
+        signal: controller.signal,
+      }
       if (departmentId === 'enquiries') {
-        const res = await enquiryApi.list({ page_size: 2000, date_from: dateFrom, date_to: dateTo, compact: true })
+        const res = await enquiryApi.list(registerQuery)
         const mapped = (res.items || []).map((e) => {
           let uiStatus = 'pending'
           const s = (e.status || '').toLowerCase()
           if (s.includes('qualif')) uiStatus = 'qualified'
           else if (s.includes('convert')) uiStatus = 'converted'
+          else if (e.source_status?.trim().toLowerCase() === 'dropped') uiStatus = 'dropped'
+          else if (s.includes('reject') || s.includes('cancel')) uiStatus = 'rejected'
 
           return {
             id: e.id,
             code: e.enquiry_number,
             title: e.customer_company || e.customer_name || 'Direct Customer',
             subtitle: e.requirement_summary || e.customer_name || 'Commercial Enquiry',
+            dropReason: uiStatus === 'dropped' ? e.drop_reason || undefined : undefined,
             status: uiStatus,
             date: (e.created_at || '').slice(0, 10),
             budget: e.estimated_budget
@@ -366,13 +390,14 @@ export function DepartmentDashboardPage({
             link: `/enquiries/${e.id}`,
           }
         })
-        return { records: mapped }
+        return { records: mapped, total: res.total }
       } else if (departmentId === 'designs') {
-        const res = await designApi.listDesigns({ page_size: 2000, date_from: dateFrom, date_to: dateTo, compact: true })
+        const res = await designApi.listDesigns(registerQuery)
         const mapped = (res.items || []).map((d) => {
           const st = (d.status || '').toLowerCase().replaceAll('_', ' ')
           let status = 'pending'
-          if (st.includes('complet') || st.includes('approve')) status = 'completed'
+          if (st.includes('drop')) status = 'dropped'
+          else if (st.includes('complet') || st.includes('approve')) status = 'completed'
           else if (st === 'in progress') status = 'in_progress'
 
           return {
@@ -381,7 +406,8 @@ export function DepartmentDashboardPage({
             title: d.title,
             subtitle: d.description?.trim() || d.remarks?.trim() || (d.enquiry_number ? `Ref: ${d.enquiry_number}` : '—'),
             status,
-            date: d.expected_completion_date || (d.created_at || '').slice(0, 10),
+            dropReason: d.drop_reason?.trim() || (status === 'dropped' ? d.remarks?.trim() : undefined) || undefined,
+            date: d.expected_completion_date || '',
             assignedTo: d.assigned_designer_name || 'Design Team',
             priority: d.priority || 'Medium',
             siteLocation: d.site_location || '-',
@@ -390,19 +416,17 @@ export function DepartmentDashboardPage({
             schedulerLink: d.source_enquiry_id ? schedulerEnquiryUrl(d.source_enquiry_id) : undefined,
           }
         })
-        return { records: mapped }
+        return { records: mapped, total: res.total }
       } else if (departmentId === 'quotations') {
-        const res = await quotationApi.listQuotations({
-          page_size: 2000,
-          date_from: dateFrom,
-          date_to: dateTo,
-          compact: true,
-        })
+        const res = await quotationApi.listQuotations(registerQuery)
+        const relatedQuotes = showSentToProduction
+          ? (await quotationApi.listQuotations({ page_size: 2000, date_from: dateFrom, date_to: dateTo, compact: true, signal: controller.signal })).items
+          : []
         const items = res.items || []
         const mapped = items.map((q) => {
           const st = (q.status || '').toLowerCase()
           let status = 'pending'
-          if (st.includes('approv')) status = 'approved'
+          if (st === 'approved') status = 'approved'
           else if (st.includes('convert')) status = 'converted'
           else if (st.includes('reject')) status = 'rejected'
 
@@ -420,16 +444,12 @@ export function DepartmentDashboardPage({
             link: `/quotations/${q.id}`,
           }
         })
-        return { records: mapped, rawQuotations: items }
+        return { records: mapped, total: res.total, rawQuotations: relatedQuotes }
       } else if (departmentId === 'production') {
-        const [res, enquiries] = await Promise.all([
-          productionApi.listWorkOrders({ page_size: 2000, date_from: dateFrom, date_to: dateTo, compact: true }),
-          productionApi.listProductionEnquiries(dateFrom, dateTo),
-        ])
-        const items = res.items || []
-        const mapped: DashboardRecord[] = items.map((wo) => {
+        const res = await productionApi.listDashboardJobs(registerQuery)
+        function mapLocal(wo: NonNullable<(typeof res.items)[number]["local"]>): DashboardRecord {
           const st = (wo.status || '').toLowerCase()
-          let status = 'active'
+          let status = st.includes('cancel') ? 'cancelled' : 'active'
           if (st.includes('complet')) status = 'completed'
           else if (st.includes('delay')) status = 'delayed'
 
@@ -441,11 +461,11 @@ export function DepartmentDashboardPage({
             status,
             date: wo.planned_end_date || wo.planned_start_date || 'In Progress',
             addedAt: wo.created_at,
-            assignedTo: 'Production Lead',
+            assignedTo: wo.responsible_team || undefined,
             link: `/production/${wo.id}`,
           }
-        })
-        const enquiryRows: DashboardRecord[] | undefined = enquiries?.map((record) => ({
+        }
+        const mapScheduler = (record: ConfirmedProductionRecord): DashboardRecord => ({
           id: `confirmed-${record.id}`,
           code: record.job_card_no?.trim() || (record.enquiry_id ? `ENQ-${record.enquiry_number ?? record.enquiry_id}` : '—'),
           title: record.project_name?.trim() || 'Confirmed work',
@@ -459,14 +479,17 @@ export function DepartmentDashboardPage({
           date: record.record_date || record.job_card_date || record.source_created_at?.slice(0, 10),
           addedAt: record.added_at,
           schedulerLink: record.enquiry_id ? schedulerEnquiryUrl(record.enquiry_id) : undefined,
-        }))
+        })
+        const calendarOrders = showProductionCalendar
+          ? (await productionApi.listWorkOrders({ page_size: 2000, date_from: dateFrom, date_to: dateTo, compact: true })).items
+          : []
         return {
-          records: enquiryRows ?? mapped,
-          rawProduction: items,
-          workflowProduction: enquiries !== null,
+          records: res.items.flatMap((item) => item.local ? [mapLocal(item.local)] : item.scheduler ? [mapScheduler(item.scheduler)] : []),
+          rawProduction: calendarOrders,
+          total: res.total,
         }
       } else if (departmentId === 'feedback') {
-        const res = await feedbackApi.listFeedback({ page_size: 2000, date_from: dateFrom, date_to: dateTo })
+        const res = await feedbackApi.listFeedback({ ...registerQuery, category: feedbackTab === 'all' ? undefined : feedbackTab })
         const items = res.items || []
         let filesMap: Record<string, { id: string; file_name: string }[]> = {}
         if (items.length > 0) {
@@ -488,23 +511,24 @@ export function DepartmentDashboardPage({
           date: (f.received_at || f.created_at || '').slice(0, 10),
           link: `/feedback/${f.id}`,
         }))
-        return { records: mapped, rawFeedback: items, feedbackFiles: filesMap }
+        return { records: mapped, rawFeedback: items, feedbackFiles: filesMap, total: res.total }
       }
       return { records: [] }
     }
 
     fetchRecords()
       .then((payload) => {
-        setCachedData(recordsCacheKey, payload)
         if (!isMounted) return
+        setCachedData(recordsCacheKey, payload)
         setRecords(payload.records)
+        setServerTotal(payload.total)
         if (payload.rawQuotations !== undefined) setRawQuotations(payload.rawQuotations)
         if (payload.rawFeedback !== undefined) setRawFeedback(payload.rawFeedback)
         if (payload.feedbackFiles !== undefined) setFeedbackFiles(payload.feedbackFiles)
         if (payload.rawProduction !== undefined) setRawProduction(payload.rawProduction)
-        setWorkflowProduction(payload.workflowProduction)
       })
       .catch((err: any) => {
+        if (controller.signal.aborted) return
         console.warn(`Could not load records for ${departmentId}:`, err)
         if (isMounted) {
           setLoadError(err?.message || 'Failed to load records from database')
@@ -516,8 +540,9 @@ export function DepartmentDashboardPage({
 
     return () => {
       isMounted = false
+      controller.abort()
     }
-  }, [departmentId, recordsCacheKey, dateFrom, dateTo, refreshTrigger])
+  }, [focusedDesign, departmentId, recordsCacheKey, dateFrom, dateTo, refreshTrigger, showSentToProduction, showProductionCalendar, showDroppedDesigns])
 
   // Build KPI Options
   const kpis: {
@@ -527,18 +552,6 @@ export function DepartmentDashboardPage({
     filterKey: string
     alert?: boolean
   }[] = useMemo(() => {
-    if (departmentId === 'production') {
-      if (workflowProduction === undefined) return []
-      if (workflowProduction) {
-        const completed = records.filter((record) => record.status === 'completed').length
-        return [
-          { label: 'Production enquiries', value: String(records.length), note: 'From the Enquiry Register', filterKey: 'all' },
-          { label: 'Active', value: String(records.length - completed), note: 'Current status count', filterKey: 'active' },
-          { label: 'Completed', value: String(completed), note: 'Current status count', filterKey: 'completed' },
-        ]
-      }
-    }
-
     if (liveSummary) {
       return [
         {
@@ -547,12 +560,16 @@ export function DepartmentDashboardPage({
           note: liveSummary.trend || 'From live database',
           filterKey: 'all',
         },
-        ...liveSummary.metrics.map((m) => ({
-          label: m.label,
-          value: m.value,
-          note: 'Current status count',
-          filterKey: normalizeFilterKey(m.label),
-        })),
+        ...liveSummary.metrics.map((m) => {
+          const filterKey = normalizeFilterKey(m.label)
+          return {
+            label: m.label,
+            value: m.value,
+            note: filterKey === 'dropped' ? 'Dropped from design' : 'Current status count',
+            filterKey,
+            alert: filterKey === 'dropped',
+          }
+        }),
       ]
     }
 
@@ -573,7 +590,7 @@ export function DepartmentDashboardPage({
     return [
       { label: `Total ${meta.label}`, value: String(totalCount), note: 'All records', filterKey: 'all' },
     ]
-  }, [liveSummary, records, departmentId, meta.label, workflowProduction])
+  }, [liveSummary, records, departmentId, meta.label])
 
   // Attention Items
   const attentionItems = useMemo(() => {
@@ -591,6 +608,7 @@ export function DepartmentDashboardPage({
 
   // Filtered & Searched records
   const filteredRecords = useMemo(() => {
+    if (pagedRegister) return records
     return records.filter((rec) => {
       // 1. Status Filter
       if (selectedFilter !== 'all') {
@@ -616,14 +634,53 @@ export function DepartmentDashboardPage({
 
       return true
     })
-  }, [records, selectedFilter, searchQuery])
+  }, [records, selectedFilter, searchQuery, pagedRegister])
 
   // Pagination
-  const totalPages = Math.ceil(filteredRecords.length / pageSize) || 1
+  const matchingCount = pagedRegister ? serverTotal ?? 0 : filteredRecords.length
+  const totalPages = Math.ceil(matchingCount / pageSize) || 1
+  useEffect(() => { if (!loadingRecords) setPage((current) => Math.min(current, totalPages)) }, [loadingRecords, totalPages])
   const paginatedRecords = useMemo(() => {
+    if (pagedRegister) return filteredRecords
     const start = (page - 1) * pageSize
     return filteredRecords.slice(start, start + pageSize)
-  }, [filteredRecords, page, pageSize])
+  }, [filteredRecords, page, pageSize, pagedRegister])
+
+  const recordsPager = (
+    totalPages > 1 && (
+      <div className="flex items-center justify-between border-t border-border pt-3 mt-3 text-xs text-muted-foreground">
+        <span>
+          Showing {(page - 1) * pageSize + 1}–
+          {Math.min(page * pageSize, matchingCount)} of {matchingCount}
+        </span>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={loadingRecords || page === 1}
+            onClick={() => setPage((p) => Math.max(p - 1, 1))}
+            className="h-7 px-2 text-xs"
+          >
+            <ChevronLeft className="size-3.5" />
+            <span className="hidden sm:inline ml-1">Prev</span>
+          </Button>
+          <span className="px-2 font-medium text-foreground">
+            {page} / {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={loadingRecords || page >= totalPages}
+            onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
+            className="h-7 px-2 text-xs"
+          >
+            <span className="hidden sm:inline mr-1">Next</span>
+            <ChevronRight className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+    )
+  )
 
   const activeKpi = kpis.find((k) => k.filterKey === selectedFilter)
 
@@ -662,6 +719,55 @@ export function DepartmentDashboardPage({
           </div>
         }
       />
+
+      {departmentId === 'designs' && (() => {
+        const droppedCount = liveSummary?.metrics.find((m) => m.label.toLowerCase() === 'dropped')?.value
+        return (
+          <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+            <button
+              type="button"
+              onClick={() => {
+                setPage(1)
+                setSearchParams({})
+              }}
+              className={cn(
+                'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
+                designTab === 'overview'
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted/40',
+              )}
+            >
+              Designs Management
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPage(1)
+                setSearchParams({ tab: 'dropped' })
+              }}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
+                designTab === 'dropped'
+                  ? 'bg-danger text-white shadow-xs'
+                  : 'bg-danger-soft/70 border border-danger/40 text-danger hover:bg-danger-soft',
+              )}
+            >
+              <Ban className="size-3.5" />
+              <span>Dropped</span>
+              {droppedCount !== undefined && (
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 py-0.2 text-[10px] tabular-nums font-bold',
+                    designTab === 'dropped' ? 'bg-white/20 text-white' : 'bg-danger/15 text-danger',
+                  )}
+                >
+                  {droppedCount}
+                </span>
+              )}
+            </button>
+          </div>
+        )
+      })()}
 
       {departmentId === 'quotations' && (
         <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
@@ -721,7 +827,7 @@ export function DepartmentDashboardPage({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setFeedbackTab(tab.id as any)}
+              onClick={() => { setPage(1); setFeedbackTab(tab.id as typeof feedbackTab) }}
               className={cn(
                 'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
                 feedbackTab === tab.id
@@ -735,7 +841,116 @@ export function DepartmentDashboardPage({
         </div>
       )}
 
-      {showProductionCalendar ? (
+      {showDroppedDesigns ? (
+        <Card className="p-5 space-y-4 border-danger/40 bg-gradient-to-br from-danger-soft/25 via-card to-card">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-danger/20 pb-3">
+            <div className="flex items-start gap-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-danger/15 text-danger border border-danger/30">
+                <Ban className="size-4" />
+              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-semibold text-danger">Dropped Designs</h3>
+                  <span className="rounded-full bg-danger/15 px-2 py-0.5 text-xs font-bold text-danger tabular-nums">
+                    {matchingCount}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Designs dropped from the workflow along with project details and why they were dropped.
+                </p>
+              </div>
+            </div>
+
+            <div className="relative w-52 sm:w-64">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-danger/70 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value)
+                  setPage(1)
+                }}
+                placeholder="Search dropped designs or reason..."
+                className="w-full h-8 pl-8 pr-3 text-xs rounded-md bg-background border border-danger/30 focus:outline-none focus:ring-1 focus:ring-danger text-foreground placeholder:text-muted-foreground"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1060px] table-fixed text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-danger/25 bg-danger-soft/40 text-danger">
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-28">Identifier</th>
+                  <th className="py-2.5 px-3 font-semibold w-[22%]">Design / Project</th>
+                  <th className="py-2.5 px-3 font-semibold w-[28%]">Why Dropped</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-[14%]">Site / Location</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-20">Priority</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-28">Target Date</th>
+                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-28">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-danger/15">
+                {loadingRecords ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-xs text-muted-foreground">
+                      <div className="flex items-center justify-center gap-2">
+                        <RefreshCw className="size-4 animate-spin text-danger" />
+                        <span>Loading dropped designs...</span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : loadError ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-xs text-danger">
+                      Could not fetch dropped designs: {loadError}
+                    </td>
+                  </tr>
+                ) : paginatedRecords.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-xs text-muted-foreground">
+                      No dropped designs found{searchQuery ? ` matching "${searchQuery}"` : ''}.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedRecords.map((rec) => (
+                    <tr key={rec.id} className="hover:bg-danger-soft/30 transition-colors">
+                      <td className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
+                        {rec.link ? (
+                          <Link to={rec.link} className="text-danger hover:underline">{rec.code}</Link>
+                        ) : rec.schedulerLink ? (
+                          <a href={rec.schedulerLink} target="_blank" rel="noopener noreferrer" className="text-danger hover:underline" aria-label={`Open ${rec.code} in Designer Scheduler`}>
+                            {rec.code} <ArrowUpRight className="inline size-3" aria-hidden="true" />
+                          </a>
+                        ) : (
+                          <span className="text-danger">{rec.code}</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <p className="font-semibold text-foreground">{rec.title}</p>
+                        {rec.assignedTo && (
+                          <p className="text-[11px] text-muted-foreground">{rec.assignedTo}</p>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="rounded-md border border-danger/25 bg-danger-soft/50 px-2.5 py-1.5 text-xs font-medium text-danger break-words">
+                          {rec.dropReason || rec.subtitle || 'No drop reason recorded'}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-muted-foreground">{rec.siteLocation || '—'}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">{rec.priority || '—'}</td>
+                      <td className="py-2.5 px-3 font-mono text-muted-foreground whitespace-nowrap">{rec.date || '—'}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <StatusBadge department="designs" status="dropped" showIcon />
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          {recordsPager}
+        </Card>
+      ) : showProductionCalendar ? (
         <Card className="p-5 space-y-4">
           {(() => {
             const year = calendarMonth.getFullYear()
@@ -1031,6 +1246,7 @@ export function DepartmentDashboardPage({
               </tbody>
             </table>
           </div>
+          {recordsPager}
         </Card>
       ) : departmentId === 'quotations' && quotationTab === 'follow_up' ? (
         attentionDates.length === 0 && (
@@ -1087,8 +1303,8 @@ export function DepartmentDashboardPage({
         </Card>
       ) : (
         <>
-          {/* 4 Interactive Option Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Interactive Option Cards */}
+      <div className={cn('grid gap-4 sm:grid-cols-2', kpis.length === 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4')}>
         {kpis.map((kpi) => {
           const isSelected = selectedFilter === kpi.filterKey
           return (
@@ -1101,27 +1317,40 @@ export function DepartmentDashboardPage({
               }}
               className={cn(
                 'group relative flex flex-col items-start p-5 rounded-xl border text-left transition-all duration-200 cursor-pointer select-none',
-                isSelected
-                  ? 'bg-card border-primary ring-2 ring-primary/40 shadow-lg shadow-primary/5'
-                  : 'bg-card border-border hover:border-primary/50 hover:bg-muted/20'
+                kpi.alert
+                  ? isSelected
+                    ? 'bg-danger-soft/60 border-danger ring-2 ring-danger/40 shadow-lg shadow-danger/10'
+                    : 'bg-danger-soft/25 border-danger/40 hover:border-danger hover:bg-danger-soft/40'
+                  : isSelected
+                    ? 'bg-card border-primary ring-2 ring-primary/40 shadow-lg shadow-primary/5'
+                    : 'bg-card border-border hover:border-primary/50 hover:bg-muted/20'
               )}
             >
               <div className="flex w-full items-center justify-between">
                 <p
                   className={cn(
                     'text-xs font-semibold transition-colors',
-                    isSelected ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'
+                    kpi.alert
+                      ? 'text-danger'
+                      : isSelected
+                        ? 'text-primary'
+                        : 'text-muted-foreground group-hover:text-foreground'
                   )}
                 >
                   {kpi.label}
                 </p>
                 {isSelected ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
+                      kpi.alert ? 'bg-danger/15 text-danger' : 'bg-primary/10 text-primary',
+                    )}
+                  >
                     <Check className="size-3" />
                     Selected
                   </span>
                 ) : (
-                  <span className="text-[10px] text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
+                  <span className={cn('text-[10px] opacity-0 group-hover:opacity-100 transition-opacity', kpi.alert ? 'text-danger' : 'text-muted-foreground')}>
                     Click to filter
                   </span>
                 )}
@@ -1137,8 +1366,8 @@ export function DepartmentDashboardPage({
               </p>
 
               <div className="mt-1 flex w-full items-center justify-between">
-                <p className="text-xs text-muted-foreground">{kpi.note}</p>
-                <span className="text-[11px] font-medium text-primary">
+                <p className={cn('text-xs', kpi.alert ? 'text-danger/80' : 'text-muted-foreground')}>{kpi.note}</p>
+                <span className={cn('text-[11px] font-medium', kpi.alert ? 'text-danger' : 'text-primary')}>
                   {isSelected ? 'Viewing data ↓' : 'Click to view'}
                 </span>
               </div>
@@ -1150,18 +1379,21 @@ export function DepartmentDashboardPage({
       {/* Full-Width Records Table */}
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Actual Records Table */}
-        <Card className="p-5 lg:col-span-3">
+        <Card className={cn('p-5 lg:col-span-3', selectedFilter === 'dropped' && departmentId === 'designs' && 'border-danger/40')}>
           {/* Header with Title, Count, Search & Filter State */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-foreground">
+                <h3 className={cn('text-sm font-semibold', selectedFilter === 'dropped' && departmentId === 'designs' ? 'text-danger' : 'text-foreground')}>
                   {selectedFilter === 'all'
                     ? `All ${meta.label}`
                     : `${activeKpi?.label || selectedFilter} ${meta.label}`}
                 </h3>
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary tabular-nums">
-                  {filteredRecords.length}
+                <span className={cn(
+                  'rounded-full px-2 py-0.5 text-xs font-bold tabular-nums',
+                  selectedFilter === 'dropped' && departmentId === 'designs' ? 'bg-danger/15 text-danger' : 'bg-primary/10 text-primary',
+                )}>
+                  {matchingCount}
                 </span>
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -1211,7 +1443,9 @@ export function DepartmentDashboardPage({
                     <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-40">Client Name</th>
                   )}
                   <th className={cn('py-2.5 px-3 font-semibold', departmentId === 'designs' && 'w-[26%]')}>Details / Entity</th>
-                  <th className="py-2.5 px-3 font-semibold">Requirement / Notes</th>
+                  <th className="py-2.5 px-3 font-semibold">
+                    {departmentId === 'designs' && selectedFilter === 'dropped' ? 'Why Dropped' : 'Requirement / Notes'}
+                  </th>
                   {departmentId === 'enquiries' && (
                     <th className="py-2.5 px-3 font-semibold whitespace-nowrap w-36">Qualified By</th>
                   )}
@@ -1277,7 +1511,7 @@ export function DepartmentDashboardPage({
                   </tr>
                 ) : (
                   paginatedRecords.map((rec) => (
-                    <tr key={rec.id} className="hover:bg-muted/30 transition-colors">
+                    <tr key={rec.id} className={cn('hover:bg-muted/30 transition-colors', rec.status === 'dropped' && 'bg-danger-soft/20 hover:bg-danger-soft/35')}>
                       <td className="py-2.5 pr-3 font-mono font-bold whitespace-nowrap">
                         {rec.link ? (
                           <Link to={rec.link} className="text-primary hover:underline">{rec.code}</Link>
@@ -1301,8 +1535,21 @@ export function DepartmentDashboardPage({
                           <p className="text-[11px] text-muted-foreground">{rec.clientName}</p>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-muted-foreground max-w-xs truncate" title={rec.subtitle}>
-                        {rec.subtitle || '—'}
+                      <td className="py-2.5 px-3 text-muted-foreground max-w-xs" title={rec.dropReason || rec.subtitle}>
+                        {departmentId === 'enquiries' && rec.status === 'dropped' ? (
+                          <>
+                            <span className="block break-words">{rec.subtitle}</span>
+                            <span className="mt-1 block break-words text-danger">
+                              <strong>Why dropped?</strong> {rec.dropReason || 'No reason recorded.'}
+                            </span>
+                          </>
+                        ) : rec.status === 'dropped' ? (
+                          <span className="text-danger font-medium break-words">
+                            {rec.dropReason || rec.subtitle || 'No drop reason recorded'}
+                          </span>
+                        ) : (
+                          <span className="block truncate">{rec.subtitle || '—'}</span>
+                        )}
                       </td>
                       {departmentId === 'enquiries' && (
                         <td className="py-2.5 px-3 text-muted-foreground whitespace-nowrap">
@@ -1337,46 +1584,13 @@ export function DepartmentDashboardPage({
             </table>
           </div>
 
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-border pt-3 mt-3 text-xs text-muted-foreground">
-              <span>
-                Showing {(page - 1) * pageSize + 1}–
-                {Math.min(page * pageSize, filteredRecords.length)} of {filteredRecords.length}
-              </span>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page === 1}
-                  onClick={() => setPage((p) => Math.max(p - 1, 1))}
-                  className="h-7 px-2 text-xs"
-                >
-                  <ChevronLeft className="size-3.5" />
-                  <span className="hidden sm:inline ml-1">Prev</span>
-                </Button>
-                <span className="px-2 font-medium text-foreground">
-                  {page} / {totalPages}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page === totalPages}
-                  onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
-                  className="h-7 px-2 text-xs"
-                >
-                  <span className="hidden sm:inline mr-1">Next</span>
-                  <ChevronRight className="size-3.5" />
-                </Button>
-              </div>
-            </div>
-          )}
+            {recordsPager}
         </Card>
       </div>
         </>
       )}
 
-      {(departmentId === 'designs' || (departmentId === 'quotations' && (quotationTab === 'overview' || quotationTab === 'follow_up'))) && attentionDates.length > 0 && (
+      {((departmentId === 'designs' && !showDroppedDesigns) || (departmentId === 'quotations' && (quotationTab === 'overview' || quotationTab === 'follow_up'))) && attentionDates.length > 0 && (
         <Card className="p-5 space-y-3">
           <div>
             <h3 className="text-sm font-semibold text-foreground">

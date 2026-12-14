@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_active_user, get_db
+from app.api.deps import get_current_active_user, get_db, require_roles
 from app.models.auth import User
 from app.schemas.communication import (
     CommunicationCreate,
@@ -16,6 +16,11 @@ from app.schemas.communication import (
 from app.services import communication_service
 
 router = APIRouter()
+COMMUNICATION_EDIT_ROLES = [
+    "Administrator", "Super Admin", "Management", "Department Manager", "Project Manager",
+    "Accounts Manager", "Enquiry Staff", "Design Team", "Sales / Accounts",
+    "Production Manager", "Labour Coordinator",
+]
 
 
 @router.get("/summary", response_model=CommunicationSummaryResponse)
@@ -57,7 +62,7 @@ def list_communications(
 def create_communication(
     data: CommunicationCreate,
     db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: Annotated[User, Depends(require_roles(COMMUNICATION_EDIT_ROLES))],
 ) -> CommunicationRead:
     return communication_service.create_communication(db, data, user_id=current_user.id)
 
@@ -76,7 +81,7 @@ def update_communication(
     comm_id: uuid.UUID,
     data: CommunicationUpdate,
     db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: Annotated[User, Depends(require_roles(COMMUNICATION_EDIT_ROLES))],
 ) -> CommunicationRead:
     return communication_service.update_communication(db, comm_id, data, user_id=current_user.id)
 
@@ -86,6 +91,6 @@ def add_communication_message(
     comm_id: uuid.UUID,
     data: CommunicationMessageCreate,
     db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: Annotated[User, Depends(require_roles(COMMUNICATION_EDIT_ROLES))],
 ) -> CommunicationRead:
     return communication_service.add_message(db, comm_id, data, user_id=current_user.id)

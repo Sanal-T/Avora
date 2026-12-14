@@ -160,8 +160,9 @@ def _to_quotation_read(
 def list_quotations(
     db: Session,
     page: int = 1,
-    page_size: int = 20,
+    page_size: int | None = 20,
     status_filter: str | None = None,
+    dashboard_filter: str | None = None,
     search: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -223,8 +224,13 @@ def list_quotations(
             include_details=not compact,
         )
     )
-    combined.sort(key=lambda x: x.created_at, reverse=True)
+    combined.sort(key=lambda x: (x.created_at, str(x.id)), reverse=True)
+    statuses = {"pending": {"Draft", "Sent", "Awaiting Response", "Revision Requested"}, "approved": {"Approved", "Converted"}, "converted": {"Converted"}}.get(dashboard_filter)
+    if statuses is not None:
+        combined = [item for item in combined if item.status in statuses]
     total = len(combined)
+    if page_size is None:
+        return total, combined
     start = (page - 1) * page_size
     return total, combined[start : start + page_size]
 

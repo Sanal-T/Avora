@@ -15,10 +15,18 @@ type DesignRow = MockDesign & { schedulerEnquiryId?: string | null }
 function toUiDesign(d: Design): DesignRow {
   const st = (d.status || '').toLowerCase().replaceAll('_', ' ')
   let status: MockDesign['status'] = 'pending'
-  if (st.includes('complet') || st.includes('approve')) status = 'completed'
+  if (st.includes('drop')) status = 'dropped'
+  else if (st.includes('complet') || st.includes('approve')) status = 'completed'
   else if (st === 'in progress') status = 'in_progress'
 
-  const completionRate = status === 'completed' ? 100 : d.actual_hours ? Math.min(Math.round((Number(d.actual_hours) / 8) * 100), 95) : 25
+  const completionRate =
+    status === 'completed'
+      ? 100
+      : status === 'dropped'
+        ? 0
+        : d.actual_hours
+          ? Math.min(Math.round((Number(d.actual_hours) / 8) * 100), 95)
+          : 25
   const versionNum = d.versions?.[0]?.version_number ?? 1
 
   return {
@@ -31,6 +39,7 @@ function toUiDesign(d: Design): DesignRow {
     designer: d.assigned_designer_name || 'Design Team',
     version: `v${versionNum}.0`,
     status,
+    dropReason: d.drop_reason || (status === 'dropped' ? d.remarks : null),
     dueDate: d.expected_completion_date || (d.created_at || '').slice(0, 10) || 'TBD',
     completionRate,
     filesCount: d.versions?.length ?? 1,
@@ -77,6 +86,7 @@ export function DesignsListPage() {
     { id: 'all', label: 'All Designs', count: data.length },
     { id: 'in_progress', label: 'In Progress', count: data.filter((d) => d.status === 'in_progress').length },
     { id: 'completed', label: 'Completed', count: data.filter((d) => d.status === 'completed').length },
+    { id: 'dropped', label: 'Dropped', count: data.filter((d) => d.status === 'dropped').length, tone: 'danger' },
   ]
 
   const filteredData =
@@ -110,6 +120,11 @@ export function DesignsListPage() {
         <div>
           <p className="font-semibold text-foreground">{row.title}</p>
           <p className="text-xs text-muted-foreground">{row.client} · Ref: {row.enquiryCode}</p>
+          {row.status === 'dropped' && (
+            <p className="mt-1 text-xs font-medium text-danger">
+              Dropped reason: {row.dropReason || 'No reason recorded'}
+            </p>
+          )}
         </div>
       ),
     },
@@ -132,6 +147,19 @@ export function DesignsListPage() {
       sortable: true,
       cell: (row) => <StatusBadge department="designs" status={row.status} showIcon />,
     },
+    ...(activeTab === 'dropped'
+      ? [
+          {
+            key: 'dropReason',
+            header: 'Why Dropped',
+            cell: (row: DesignRow) => (
+              <span className="inline-block rounded bg-danger-soft/70 border border-danger/25 px-2 py-0.5 text-xs font-medium text-danger">
+                {row.dropReason || 'No reason recorded'}
+              </span>
+            ),
+          } satisfies ColumnDef<DesignRow>,
+        ]
+      : []),
     {
       key: 'completionRate',
       header: 'Drafting Progress',

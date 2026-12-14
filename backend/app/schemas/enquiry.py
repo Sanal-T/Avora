@@ -59,6 +59,8 @@ class EnquiryRead(EnquiryBase):
     status: str
     is_read_only: bool = False
     source_system: str | None = None
+    source_status: str | None = None
+    drop_reason: str | None = None
     rejection_reason: str | None = None
     pending_reason: str | None = None
     lost_reason: str | None = None

@@ -1,20 +1,32 @@
 import csv
 import io
-from datetime import date, datetime, time, timezone
+from datetime import date
 from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.deps import get_current_active_user, get_db, require_roles
+from app.api.deps import get_db, require_roles
 from app.models.accounts import AccountsRecord
 from app.models.auth import User
-from app.models.enquiry import Enquiry
 from app.models.production import WorkOrder
 from app.models.project import Project
-from app.models.quotation import Quotation
 from app.services import accounts_service, enquiry_service, production_service, project_service, quotation_service
 
+from app.sync.source_readers import read_original_production, read_scheduler_accounts, uses_scheduler_workflow
+
 router = APIRouter()
+
+
+def csv_row(writer, values):
+    # Spreadsheet apps can interpret customer-provided text as formulas.
+    writer.writerow([
+        "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value
+        for value in values
+    ])
+
+
+def in_range(day, date_from, date_to):
+    return (not date_from or (day and day >= date_from)) and (not date_to or (day and day <= date_to))
 
 
 @router.get("/enquiries/export")
@@ -24,16 +36,15 @@ def export_enquiries_csv(
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
 ) -> Response:
-    query = db.query(Enquiry).options(joinedload(Enquiry.customer)).filter(Enquiry.is_deleted == False)
-    items = query.all()
+    _, items = enquiry_service.list_enquiries(db, page_size=None, date_from=date_from, date_to=date_to)
 
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["Enquiry Number", "Customer", "Status", "Priority", "Estimated Budget", "Created At"])
     for e in items:
-        writer.writerow([
+        csv_row(writer, [
             e.enquiry_number,
-            e.customer.name if e.customer else "N/A",
+            e.customer_name or "N/A",
             e.status,
             e.priority,
             str(e.estimated_budget or 0),
@@ -51,16 +62,18 @@ def export_enquiries_csv(
 def export_quotations_csv(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_roles(["Administrator", "Management", "Sales / Accounts"]))],
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
 ) -> Response:
-    items = db.query(Quotation).options(joinedload(Quotation.customer)).filter(Quotation.is_deleted == False).all()
+    _, items = quotation_service.list_quotations(db, page_size=None, date_from=date_from, date_to=date_to, compact=True)
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["Quotation Number", "Rev", "Customer", "Status", "Subtotal", "Tax", "Total", "Created At"])
     for q in items:
-        writer.writerow([
+        csv_row(writer, [
             q.quotation_number,
             q.revision_number,
-            q.customer.name if q.customer else "N/A",
+            q.customer_name or "N/A",
             q.status,
             str(q.subtotal),
             str(q.tax_amount),
@@ -79,13 +92,21 @@ def export_quotations_csv(
 def export_production_csv(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_roles(["Administrator", "Management", "Production Manager"]))],
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
 ) -> Response:
     items = db.query(WorkOrder).options(joinedload(WorkOrder.customer)).filter(WorkOrder.is_deleted == False).all()
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["Work Order Number", "Title", "Customer", "Status", "Priority", "Planned End", "Actual End"])
+    if uses_scheduler_workflow(db):
+        for row in read_original_production(date_from, date_to, workflow_only=True):
+            csv_row(writer, [row["job_card_no"] or f"ENQ-{row['enquiry_number']}", row["project_name"],
+                             row["client_name"], row["production_status"], "", "", ""])
     for w in items:
-        writer.writerow([
+        if not in_range(w.created_at.date(), date_from, date_to):
+            continue
+        csv_row(writer, [
             w.work_order_number,
             w.title,
             w.customer.name if w.customer else "N/A",
@@ -106,13 +127,17 @@ def export_production_csv(
 def export_projects_csv(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_roles(["Administrator", "Super Admin", "Management"]))],
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
 ) -> Response:
     items = db.query(Project).options(joinedload(Project.customer)).filter(Project.is_deleted == False).all()
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["Project Number", "Name", "Customer", "Status", "Priority", "Value", "Approval Date"])
     for p in items:
-        writer.writerow([
+        if not in_range(p.created_at.date(), date_from, date_to):
+            continue
+        csv_row(writer, [
             p.project_number,
             p.name,
             p.customer.name if p.customer else "N/A",
@@ -132,13 +157,17 @@ def export_projects_csv(
 def export_accounts_csv(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_roles(["Administrator", "Super Admin", "Management", "Accounts Manager", "Sales / Accounts"]))],
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
 ) -> Response:
     items = db.query(AccountsRecord).options(joinedload(AccountsRecord.project)).filter(AccountsRecord.is_deleted == False).all()
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Accounts Number", "Project", "Status", "Total Invoiced", "Total Received", "Outstanding", "Transfer Date"])
+    writer.writerow(["Reference", "Project", "Status / Document type", "Total Invoiced", "Total Received", "Outstanding", "Transfer / Bill Date", "Billing Document Amount", "Source"])
     for a in items:
-        writer.writerow([
+        if not in_range(a.accounts_transfer_date, date_from, date_to):
+            continue
+        csv_row(writer, [
             a.accounts_number,
             a.project.project_number if a.project else "N/A",
             a.status,
@@ -146,7 +175,15 @@ def export_accounts_csv(
             str(a.total_received),
             str(a.outstanding_amount),
             str(a.accounts_transfer_date or ""),
+            "",
+            "Avora",
         ])
+    if uses_scheduler_workflow(db):
+        for row in read_scheduler_accounts("billing"):
+            day = date.fromisoformat(row["record_date"]) if row["record_date"] else None
+            if in_range(day, date_from, date_to):
+                csv_row(writer, [row["document_number"], row["description"], row["status"],
+                                 "", "", "", row["record_date"], row["amount"], "Designer Scheduler"])
     return Response(
         content=output.getvalue(),
         media_type="text/csv",

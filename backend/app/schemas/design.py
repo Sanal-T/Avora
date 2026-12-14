@@ -36,6 +36,7 @@ class DesignBase(BaseModel):
     estimated_hours: Decimal | None = None
     expected_completion_date: date | None = None
     remarks: str | None = None
+    drop_reason: str | None = None
 
 
 class DesignCreate(DesignBase):
@@ -55,11 +56,13 @@ class DesignUpdate(BaseModel):
     actual_hours: Decimal | None = None
     expected_completion_date: date | None = None
     remarks: str | None = None
+    drop_reason: str | None = None
 
 
 class DesignStatusUpdate(BaseModel):
     status: str
     notes: str | None = None
+    drop_reason: str | None = None
 
 
 class DesignStatusHistoryRead(BaseModel):
@@ -102,4 +105,5 @@ class DesignSummaryResponse(BaseModel):
     pending_designs: int
     in_progress_designs: int
     completed_designs: int
+    dropped_designs: int = 0
     overdue_designs: int

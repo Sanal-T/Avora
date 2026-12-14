@@ -22,6 +22,12 @@ const DesignsListPage = lazy(() => import('./pages/departments/designs/DesignsLi
 const QuotationsListPage = lazy(() => import('./pages/departments/quotations/QuotationsListPage').then((m) => ({ default: m.QuotationsListPage })))
 const ProductionListPage = lazy(() => import('./pages/departments/production/ProductionListPage').then((m) => ({ default: m.ProductionListPage })))
 const FeedbackListPage = lazy(() => import('./pages/departments/feedback/FeedbackListPage').then((m) => ({ default: m.FeedbackListPage })))
+const EnquiryDetailPage = lazy(() => import('./pages/departments/enquiries/EnquiryDetailPage').then((m) => ({ default: m.EnquiryDetailPage })))
+const DesignDetailPage = lazy(() => import('./pages/departments/designs/DesignDetailPage').then((m) => ({ default: m.DesignDetailPage })))
+const QuotationDetailPage = lazy(() => import('./pages/departments/quotations/QuotationDetailPage').then((m) => ({ default: m.QuotationDetailPage })))
+const QuotationBuilderPage = lazy(() => import('./pages/departments/quotations/QuotationBuilderPage').then((m) => ({ default: m.QuotationBuilderPage })))
+const WorkOrderDetailPage = lazy(() => import('./pages/departments/production/WorkOrderDetailPage').then((m) => ({ default: m.WorkOrderDetailPage })))
+const ProductionSchedulePage = lazy(() => import('./pages/departments/production/ProductionSchedulePage').then((m) => ({ default: m.ProductionSchedulePage })))
 const FeedbackDetailPage = lazy(() => import('./pages/departments/feedback/FeedbackDetailPage').then((m) => ({ default: m.FeedbackDetailPage })))
 const ProjectsListPage = lazy(() => import('./pages/departments/projects/ProjectsListPage').then((m) => ({ default: m.ProjectsListPage })))
 const ProjectDetailPage = lazy(() => import('./pages/departments/projects/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage })))
@@ -159,6 +165,12 @@ function AppShellInner({
               />
             }
           />
+          <Route path="/enquiries/:id" element={<EnquiryDetailPage />} />
+          <Route path="/designs/:id" element={<DesignDetailPage />} />
+          <Route path="/quotations/:id" element={<QuotationDetailPage />} />
+          <Route path="/quotations/builder" element={<QuotationBuilderPage />} />
+          <Route path="/production/:id" element={<WorkOrderDetailPage />} />
+          <Route path="/production/schedule" element={<ProductionSchedulePage />} />
           <Route path="/feedback/list" element={<FeedbackListPage />} />
           <Route path="/feedback/:id" element={<FeedbackDetailPage />} />
 
@@ -174,7 +186,7 @@ function AppShellInner({
           <Route path="/communications" element={<CommunicationsListPage />} />
           <Route path="/communications/list" element={<CommunicationsListPage />} />
 
-          <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/reports" element={<ReportsPage rangeId={rangeId} />} />
           <Route path="/sync" element={<Navigate to="/" replace />} />
 
           {/* System & Error Pages */}

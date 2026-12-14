@@ -26,9 +26,10 @@ import { enquiryApi, type Enquiry } from '../../../lib/api'
 import { toast } from '../../../lib/toast'
 
 function toUiEnquiry(e: Enquiry): MockEnquiry {
-  let uiStatus: 'pending' | 'qualified' | 'converted' = 'pending'
+  let uiStatus: MockEnquiry['status'] = 'pending'
   const s = (e.status || '').toLowerCase()
-  if (s.includes('qualif')) uiStatus = 'qualified'
+  if (e.source_status?.trim().toLowerCase() === 'dropped') uiStatus = 'dropped'
+  else if (s.includes('qualif')) uiStatus = 'qualified'
   else if (s.includes('convert')) uiStatus = 'converted'
 
   return {
@@ -41,6 +42,7 @@ function toUiEnquiry(e: Enquiry): MockEnquiry {
     requirement: e.requirement_summary,
     source: e.source || 'Direct',
     status: uiStatus,
+    dropReason: uiStatus === 'dropped' ? e.drop_reason : null,
     budget: e.estimated_budget ? `₹${Number(e.estimated_budget).toLocaleString('en-IN')}` : '₹0',
     assignedTo: e.assigned_employee_name || 'Unassigned',
     createdAt: (e.created_at || '').slice(0, 16).replace('T', ' '),
@@ -60,25 +62,32 @@ export function EnquiryDetailPage() {
 
   const [enquiry, setEnquiry] = useState<MockEnquiry | undefined>(undefined)
   const [loading, setLoading] = useState(true)
+  const [readOnly, setReadOnly] = useState(true)
   const [activeTab, setActiveTab] = useState('overview')
   const [notes, setNotes] = useState('')
 
   useEffect(() => {
     if (!id) return
     setLoading(true)
-    enquiryApi
-      .get(id)
-      .then((res) => {
-        setEnquiry(toUiEnquiry(res))
-      })
-      .catch(() => {
-        // Fallback search in list
-        enquiryApi.list({ search: id }).then((res) => {
-          const found = res.items.find((item) => item.id === id || item.enquiry_number === id)
-          if (found) setEnquiry(toUiEnquiry(found))
-        }).catch(() => {})
-      })
-      .finally(() => setLoading(false))
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+    const findInList = () =>
+      enquiryApi.list({ search: id, page_size: 100 }).then((res) => {
+        const found = res.items.find((item) => item.id === id || item.enquiry_number === id)
+        if (found) {
+          setReadOnly(Boolean(found.is_read_only))
+          setEnquiry(toUiEnquiry(found))
+        }
+      }).catch(() => {})
+    ;(isUuid
+      ? enquiryApi
+          .get(id)
+          .then((res) => {
+            setReadOnly(Boolean(res.is_read_only))
+            setEnquiry(toUiEnquiry(res))
+          })
+          .catch(findInList)
+      : findInList()
+    ).finally(() => setLoading(false))
   }, [id])
 
   if (loading) {
@@ -112,9 +121,17 @@ export function EnquiryDetailPage() {
     { id: 'notes', label: 'Internal Notes' },
   ]
 
-  const handleStatusTransition = (nextStatus: 'pending' | 'qualified' | 'converted') => {
-    setEnquiry({ ...enquiry, status: nextStatus })
-    toast.success('Status updated', `Enquiry ${enquiry.code} moved to ${nextStatus.toUpperCase()}`)
+  const visibleTabs = readOnly ? tabs.filter((tab) => tab.id === 'overview') : tabs
+
+  const qualifyEnquiry = async () => {
+    if (readOnly) return
+    try {
+      const updated = await enquiryApi.updateStatus(enquiry.id, 'Qualified')
+      setEnquiry(toUiEnquiry(updated))
+      toast.success('Enquiry qualified', enquiry.code)
+    } catch (error) {
+      toast.error('Status update failed', error instanceof Error ? error.message : 'Try again.')
+    }
   }
 
   return (
@@ -129,21 +146,20 @@ export function EnquiryDetailPage() {
           <span>Back to Enquiries Registry</span>
         </Link>
         <div className="flex items-center gap-2">
-          {enquiry.status === 'pending' && (
+          {!readOnly && enquiry.status === 'pending' && (
             <Button
               variant="outline"
               size="sm"
-              onClick={() => handleStatusTransition('qualified')}
+              onClick={qualifyEnquiry}
             >
               Qualify Enquiry
             </Button>
           )}
-          {enquiry.status !== 'converted' && (
+          {!readOnly && enquiry.status !== 'converted' && (
             <Button
               variant="primary"
               size="sm"
               onClick={() => {
-                handleStatusTransition('converted')
                 navigate('/quotations/builder')
               }}
             >
@@ -175,7 +191,6 @@ export function EnquiryDetailPage() {
         <WorkflowStepper
           steps={steps}
           currentStep={enquiry.status}
-          onStepClick={(s) => handleStatusTransition(s as any)}
         />
       </Card>
 
@@ -183,7 +198,7 @@ export function EnquiryDetailPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Left 2 Cols: Tabs Content */}
         <div className="space-y-4 lg:col-span-2">
-          <Tabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
+          <Tabs tabs={visibleTabs} activeTab={activeTab} onChange={setActiveTab} />
 
           {activeTab === 'overview' && (
             <div className="space-y-4">
@@ -192,6 +207,14 @@ export function EnquiryDetailPage() {
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   {enquiry.requirement}
                 </p>
+                {enquiry.status === 'dropped' && (
+                  <div className="mt-3">
+                    <h4 className="text-xs font-semibold">Why dropped?</h4>
+                    <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
+                      {enquiry.dropReason || 'No reason recorded.'}
+                    </p>
+                  </div>
+                )}
               </Card>
 
               <Card className="p-5">

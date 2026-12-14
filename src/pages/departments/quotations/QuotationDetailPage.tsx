@@ -76,28 +76,32 @@ export function QuotationDetailPage() {
   useEffect(() => {
     if (!id) return
     setLoading(true)
-    quotationApi
-      .getQuotation(id)
-      .then((res) => {
-        setRawQuotation(res)
-        setQuotation(toUiQuotation(res))
-      })
-      .catch(() => {
-        quotationApi
-          .listQuotations({ search: id })
-          .then((res) => {
-            const found = res.items.find((item) => item.id === id || item.quotation_number === id)
-            if (found) {
-              setRawQuotation(found)
-              setQuotation(toUiQuotation(found))
-            } else {
-              setQuotation(undefined)
-            }
-          })
-          .catch(() => {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+    const findInList = () =>
+      quotationApi
+        .listQuotations({ search: id, page_size: 100 })
+        .then((res) => {
+          const found = res.items.find((item) => item.id === id || item.quotation_number === id)
+          if (found) {
+            setRawQuotation(found)
+            setQuotation(toUiQuotation(found))
+          } else {
             setQuotation(undefined)
+          }
+        })
+        .catch(() => {
+          setQuotation(undefined)
+        })
+    ;(isUuid
+      ? quotationApi
+          .getQuotation(id)
+          .then((res) => {
+            setRawQuotation(res)
+            setQuotation(toUiQuotation(res))
           })
-      })
+          .catch(findInList)
+      : findInList()
+    )
       .finally(() => setLoading(false))
   }, [id])
 
@@ -181,16 +185,16 @@ export function QuotationDetailPage() {
           <span>Back to Quotations Registry</span>
         </Link>
         <div className="flex items-center gap-2">
-          <Button
+          {!rawQuotation?.is_read_only && <Button
             variant="outline"
             size="sm"
             onClick={() => navigate(`/quotations/builder?id=${quotation.id}`)}
           >
             <FileEdit className="size-3.5 mr-1" />
             Open in Builder
-          </Button>
+          </Button>}
 
-          {quotation.status !== 'approved' && quotation.status !== 'converted' && (
+          {!rawQuotation?.is_read_only && quotation.status !== 'approved' && quotation.status !== 'converted' && (
             <Button
               variant="outline"
               size="sm"
@@ -203,7 +207,7 @@ export function QuotationDetailPage() {
             </Button>
           )}
 
-          {quotation.status === 'approved' && (
+          {!rawQuotation?.is_read_only && quotation.status === 'approved' && (
             <Button
               variant="primary"
               size="sm"

@@ -1,4 +1,5 @@
 """Read operational records from the databases that own them."""
+from datetime import datetime, timezone
 from functools import lru_cache
 from uuid import NAMESPACE_URL, uuid5
 
@@ -11,8 +12,8 @@ from app.models.sync_mirrors import SyncComplaint, SyncDesignTask, SyncEnquiry, 
 
 # Table names, date expressions, and selectable columns are application constants.
 SOURCES = {
-    SyncDesignTask: ("tasks", "task_date", "status, deadline_at", "title, description, priority, user_id, total_active_seconds, completed_at", ("title", "description")),
-    SyncEnquiry: ("enquiries_register", "start_date", "status", "sl_no, department, sub_category, project_name, quotation_amount, priority, target_date, remarks, client_name, site_location, designer_name, quotation_number, job_card_no, linked_task_id", ("project_name", "client_name", "quotation_number", "job_card_no")),
+    SyncDesignTask: ("tasks", "task_date", "status, deadline_at", "title, description, priority, user_id, total_active_seconds, completed_at, reason", ("title", "description", "reason")),
+    SyncEnquiry: ("enquiries_register", "start_date", "status", "sl_no, department, sub_category, project_name, quotation_amount, priority, target_date, remarks, client_name, site_location, designer_name, quotation_number, job_card_no, linked_task_id", ("project_name", "client_name", "quotation_number", "job_card_no", "sl_no")),
     SyncQuotation: ("quotations", "quote_date", "status, approval_status, grand_total", "quote_no, quote_id, quote_version, project_name, client_name, place, approved_at, rounded_total, tax_percent, tax_amount, active_option_index, options", ("quote_no", "quote_id", "project_name", "client_name")),
     SyncComplaint: ("complaints_register", "complaint_date", "status", "sl_no, category, complaint_details, rectified_by, resolution_notes, rectified_date, client_name, client_phone, linked_task_title", ("category",)),
 }
@@ -56,13 +57,24 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
         if value:
             filters.append(f"COALESCE({day}::date, created_at::date) {op} :{bound}")
             params[bound] = value
+    # JSON lookup also supports Scheduler instances awaiting the additive migration.
+    drop_reason = "CASE WHEN lower(trim(status)) = 'dropped' THEN to_jsonb(enquiries_register)->>'drop_reason' END"
     if records:
         fields += ", " + record_fields
+        if model is SyncEnquiry:
+            fields += f", {drop_reason} AS drop_reason"
         if model is SyncQuotation and include_details:
             fields += ", quotation_line_items, products"
     if search:
-        filters.append("(" + " OR ".join(f"CAST({column} AS text) ILIKE :term" for column in searchable) + ")")
-        params["term"] = f"%{search.strip()}%"
+        search_fields = [f"CAST({column} AS text) ILIKE :term" for column in searchable]
+        if model is SyncEnquiry:
+            search_fields.append(f"({drop_reason}) ILIKE :term")
+        filters.append("(" + " OR ".join(search_fields) + ")")
+        term = search.strip()
+        if model is SyncEnquiry and term.upper().startswith("ENQ-") and term[4:].isdecimal():
+            params["term"] = term[4:]
+        else:
+            params["term"] = f"%{term}%"
     sql = f"SELECT {fields} FROM public.{table}"
     if filters:
         sql += " WHERE " + " AND ".join(filters)
@@ -77,7 +89,7 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
     # fields and record membership always come from the source query above.
     identities = {}
     if records and raw and limit is None:
-        cols = [model.source_pk, model.id]
+        cols = [model.source_pk, model.id, model.last_synced_at]
         if hasattr(model, "avora_customer_id"):
             cols.append(model.avora_customer_id)
         identities = {r[0]: r for r in db.query(*cols).filter(model.source_system == system).all()}
@@ -93,12 +105,16 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
         row.source_status = data.get("status")
         row.source_created_at = parse_datetime(data["created_at"])
         row.source_updated_at = parse_datetime(data["updated_at"])
-        row.last_synced_at = row.source_updated_at or row.source_created_at or parse_datetime(str(data[day]))
+        identity = identities.get(pk)
+        row.last_synced_at = (
+            row.source_updated_at or row.source_created_at or parse_datetime(str(data[day]))
+            or (identity[2] if identity else None)
+            or datetime(1970, 1, 1, tzinfo=timezone.utc)
+        )
         if records:
-            identity = identities.get(pk)
             row.id = identity[1] if identity else uuid5(NAMESPACE_URL, f"avora/{system}/{table}/{pk}")
-            if identity and len(identity) == 3:
-                row.avora_customer_id = identity[2]
+            if identity and len(identity) == 4:
+                row.avora_customer_id = identity[3]
         if model is SyncQuotation:
             row.source_grand_total = parse_decimal(data["grand_total"])
             if records:
@@ -115,12 +131,15 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
     return result
 
 
+def scheduler_task_titles():
+    with source_engine(SOURCE_SCHEDULER).connect() as conn:
+        return {f"D-{row.id:04d}": row.title for row in conn.execute(text("SELECT id, title FROM public.tasks"))}
+
+
 def read_original_production(date_from, date_to, *, workflow_only=False, offset=0, limit=None):
     if not source_enabled(SOURCE_SCHEDULER):
         return []
-    status_filter = "status IN ('Production', 'Completed')" if workflow_only else (
-        "lower(trim(status)) IN ('production', 'under production', 'completed')"
-    )
+    status_filter = "lower(trim(status)) IN ('production', 'under production', 'completed')"
     sql = f"""
         WITH production_enquiries AS (
             SELECT * FROM public.enquiries_register

@@ -92,8 +92,27 @@ def get_feedback(db: Session, feedback_id: uuid.UUID) -> FeedbackRead:
         .first()
     )
     if not fb:
+        from app.sync.mirror_readers import list_sync_complaints_as_feedback_read
+        record = next((item for item in list_sync_complaints_as_feedback_read(db) if item.id == feedback_id), None)
+        if record:
+            return record
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Feedback record not found.")
     return _to_feedback_read(fb)
+
+
+def get_feedback_by_ref(db: Session, feedback_ref: str) -> FeedbackRead:
+    if feedback_ref.startswith("complaint:"):
+        pk = feedback_ref.split(":", 1)[1]
+        from app.sync.mirror_readers import list_sync_complaints_as_feedback_read
+        record = next(iter(list_sync_complaints_as_feedback_read(db, source_pk=pk)), None)
+        if record:
+            return record
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Feedback record not found.")
+    try:
+        feedback_id = uuid.UUID(feedback_ref)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid feedback ID.") from exc
+    return get_feedback(db, feedback_id)
 
 
 def create_feedback(db: Session, data: FeedbackCreate, user_id: uuid.UUID | None = None) -> FeedbackRead:

@@ -1,10 +1,11 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import func, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_active_user, require_roles
@@ -24,6 +25,7 @@ from app.models.sync_mirrors import (
     SyncWorkConfirmed,
 )
 from app.sync.worker import SyncWorker
+from app.sync.source_readers import source_enabled, source_engine, uses_original_databases
 
 router = APIRouter()
 
@@ -52,7 +54,24 @@ def get_sync_status(
     _: Annotated[User, Depends(require_roles(READ_ROLES))],
 ):
     sources = db.query(SyncSource).order_by(SyncSource.source_system.asc()).all()
-    total_pending = sum(s.pending_count or 0 for s in sources)
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(minutes=5)
+    source_status = {}
+    for source in sources:
+        polled = source.last_poll_at
+        if polled and polled.tzinfo is None:
+            polled = polled.replace(tzinfo=timezone.utc)
+        health = "stale" if source.status == "healthy" and (not polled or polled < cutoff) else source.status
+        pending = source.pending_count
+        if uses_original_databases(db) and source_enabled(source.source_system):
+            try:
+                with source_engine(source.source_system).connect() as conn:
+                    pending = conn.scalar(text("SELECT count(*) FROM public.sync_outbox_events WHERE acked_at IS NULL"))
+            except SQLAlchemyError:
+                pending = None
+                health = "unavailable"
+        source_status[source.source_system] = (health, pending)
+    total_pending = sum(pending or 0 for _, pending in source_status.values())
     total_failed = (
         db.query(func.count(SyncFailedEvent.id))
         .filter(SyncFailedEvent.status == "failed")
@@ -88,13 +107,13 @@ def get_sync_status(
             {
                 "source_system": s.source_system,
                 "display_name": s.display_name,
-                "status": s.status,
+                "status": source_status[s.source_system][0],
                 "last_poll_at": s.last_poll_at.isoformat() if s.last_poll_at else None,
                 "last_success_at": s.last_success_at.isoformat() if s.last_success_at else None,
                 "last_backfill_at": s.last_backfill_at.isoformat() if s.last_backfill_at else None,
                 "last_reconcile_at": s.last_reconcile_at.isoformat() if s.last_reconcile_at else None,
                 "last_acked_seq": s.last_acked_seq,
-                "pending_count": s.pending_count,
+                "pending_count": source_status[s.source_system][1],
                 "failed_count": s.failed_count,
                 "last_error": s.last_error,
             }

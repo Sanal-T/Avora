@@ -36,6 +36,29 @@ def test_design_lifecycle_and_versioning(client):
     assert res_comp.status_code == 200
     assert res_comp.json()["status"] == "Completed"
 
+    # 4. Create & drop a design with a reason
+    res_drop_create = client.post("/api/designs", json={
+        "title": "Lobby Wall Feature",
+        "priority": "Medium",
+    }, headers=headers)
+    assert res_drop_create.status_code == 201
+    drop_id = res_drop_create.json()["id"]
+
+    res_drop = client.post(
+        f"/api/designs/{drop_id}/status",
+        json={"status": "Dropped", "drop_reason": "Client put lobby renovation on hold"},
+        headers=headers,
+    )
+    assert res_drop.status_code == 200
+    assert res_drop.json()["status"] == "Dropped"
+    assert res_drop.json()["drop_reason"] == "Client put lobby renovation on hold"
+
+    dropped_list = client.get("/api/designs", params={"dashboard_filter": "dropped"}, headers=headers)
+    assert dropped_list.status_code == 200
+    dropped_ids = {item["id"] for item in dropped_list.json()["items"]}
+    assert drop_id in dropped_ids
+    assert d_id not in dropped_ids
+
 
 def test_feedback_and_labour(client):
     token = get_auth_token(client)

@@ -10,6 +10,7 @@ import {
   ThumbsUp,
   UserCheck,
   Wrench,
+  XCircle,
   type LucideIcon,
 } from 'lucide-react'
 import { Badge, type Tone } from '../ui/Badge'
@@ -26,11 +27,14 @@ export const STATUS_MAP: Record<DepartmentId, Record<string, StatusEntry>> = {
     pending: { label: 'Pending', tone: 'warning', icon: Clock },
     qualified: { label: 'Qualified', tone: 'info', icon: UserCheck },
     converted: { label: 'Converted', tone: 'success', icon: CheckCircle2 },
+    dropped: { label: 'Dropped', tone: 'danger', icon: XCircle },
+    rejected: { label: 'Rejected', tone: 'danger', icon: ThumbsDown },
   },
   designs: {
     pending: { label: 'Pending', tone: 'warning', icon: Clock },
     in_progress: { label: 'In progress', tone: 'info', icon: Loader },
     completed: { label: 'Completed', tone: 'success', icon: CheckCircle2 },
+    dropped: { label: 'Dropped', tone: 'danger', icon: XCircle },
   },
   quotations: {
     pending: { label: 'Pending', tone: 'warning', icon: Hourglass },

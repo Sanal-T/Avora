@@ -28,8 +28,8 @@ settings = get_settings()
 
 
 
-def init_db(db: Session) -> None:
-    if settings.app_env.lower() == "production":
+def init_db(db: Session, *, sample_data: bool = True) -> None:
+    if sample_data and settings.app_env.lower() == "production":
         raise RuntimeError("Safety check: Seeding development sample data is disabled in production environment.")
 
     # 1. Departments
@@ -145,6 +145,10 @@ def init_db(db: Session) -> None:
         admin.roles.append(role_map["Administrator"])
         db.add(admin)
         db.flush()
+
+    if not sample_data:
+        db.commit()
+        return
 
     # 5. Default Employee for Admin
     emp = db.query(Employee).filter(Employee.email == settings.admin_email).first()
@@ -669,7 +673,8 @@ def init_db(db: Session) -> None:
 if __name__ == "__main__":
     db = SessionLocal()
     try:
-        init_db(db)
-        print("Database initialized and seeded successfully.")
+        sample_data = settings.app_env.lower() != "production" and "--bootstrap-only" not in sys.argv
+        init_db(db, sample_data=sample_data)
+        print("Database bootstrap complete.")
     finally:
         db.close()

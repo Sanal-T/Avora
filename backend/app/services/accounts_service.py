@@ -97,7 +97,7 @@ def _recalculate_accounts_totals(db: Session, record: AccountsRecord) -> None:
 
     total_invoiced = sum((inv.total_amount for inv in invoices), Decimal("0.00"))
     total_received = sum((pay.amount for pay in payments), Decimal("0.00"))
-    outstanding = max(Decimal("0.00"), total_invoiced - total_received)
+    outstanding = sum((inv.outstanding_amount for inv in invoices), Decimal("0.00"))
 
     record.total_invoiced = total_invoiced
     record.total_received = total_received
@@ -269,7 +269,9 @@ def create_invoice(
     data: InvoiceCreate,
     user_id: uuid.UUID | None = None,
 ) -> AccountsRecordRead:
-    record = get_accounts_record_orm(db, record_id)
+    record = db.query(AccountsRecord).filter_by(id=record_id, is_deleted=False).with_for_update().first()
+    if not record:
+        raise HTTPException(404, "Accounts record not found.")
     inv_num = data.invoice_number or _next_invoice_number(db)
     if db.query(Invoice).filter(Invoice.invoice_number == inv_num).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Invoice number {inv_num} already exists.")
@@ -315,12 +317,35 @@ def record_payment(
     data: PaymentCreate,
     user_id: uuid.UUID | None = None,
 ) -> AccountsRecordRead:
-    record = get_accounts_record_orm(db, record_id)
+    record = db.query(AccountsRecord).filter_by(id=record_id, is_deleted=False).with_for_update().first()
+    if not record:
+        raise HTTPException(404, "Accounts record not found.")
+    reference = (data.reference_number or "").strip()
+    if reference:
+        previous = db.query(Payment).filter_by(accounts_record_id=record.id, reference_number=reference).first()
+        if previous:
+            if previous.amount == data.amount and (not data.invoice_id or previous.invoice_id == data.invoice_id):
+                return get_accounts_record(db, record.id)
+            raise HTTPException(409, "This payment reference is already recorded.")
     invoice: Invoice | None = None
     if data.invoice_id:
         invoice = db.query(Invoice).filter(Invoice.id == data.invoice_id, Invoice.accounts_record_id == record.id).first()
         if not invoice:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found for this accounts record.")
+
+    else:
+        open_invoices = db.query(Invoice).filter(
+            Invoice.accounts_record_id == record.id,
+            Invoice.status != "Cancelled",
+            Invoice.outstanding_amount > 0,
+        ).limit(2).all()
+        if len(open_invoices) == 1:
+            invoice = open_invoices[0]
+        elif open_invoices:
+            raise HTTPException(422, "Select the invoice to apply this payment to.")
+
+    if invoice and (invoice.status == "Cancelled" or data.amount > invoice.outstanding_amount):
+        raise HTTPException(422, "Payment must fit the outstanding balance on an open invoice.")
 
     payment = Payment(
         accounts_record_id=record.id,
@@ -329,7 +354,7 @@ def record_payment(
         payment_date=data.payment_date or date.today(),
         amount=data.amount,
         payment_method=data.payment_method,
-        reference_number=data.reference_number,
+        reference_number=reference or None,
         remarks=data.remarks,
         recorded_by_id=user_id,
     )

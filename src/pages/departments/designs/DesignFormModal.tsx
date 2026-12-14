@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Dialog } from '../../../components/ui/Dialog'
 import { Input } from '../../../components/ui/Input'
 import { Select } from '../../../components/ui/Select'
@@ -20,7 +20,16 @@ export function DesignFormModal({
   const [client, setClient] = useState('')
   const [enquiryCode, setEnquiryCode] = useState('')
   const [designer, setDesigner] = useState('')
-  const [dueDate, setDueDate] = useState('2026-11-28')
+  const [dueDate, setDueDate] = useState('')
+  const [designers, setDesigners] = useState<{ id: string; name: string }[]>([])
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    designApi.listDesigners()
+      .then((items) => { if (active) setDesigners(items) })
+      .catch(() => { if (active) toast.error('Could not load designers', 'Try reopening this form.') })
+    return () => { active = false }
+  }, [open])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -35,19 +44,19 @@ export function DesignFormModal({
     try {
       // 1. Resolve linked enquiry if available
       let enquiryId: string | null = null
-      if (enquiryCode && enquiryCode.trim()) {
-        try {
-          const enqRes = await enquiryApi.list({ search: enquiryCode.trim() })
-          if (enqRes.items && enqRes.items.length > 0) {
-            enquiryId = enqRes.items[0].id
-          }
-        } catch {}
+      if (enquiryCode.trim()) {
+        const reference = enquiryCode.trim().toUpperCase()
+        const enquiryResponse = await enquiryApi.list({ search: reference })
+        const enquiry = enquiryResponse.items.find((item) => item.enquiry_number.toUpperCase() === reference)
+        if (!enquiry) throw new Error('Enter an exact enquiry number.')
+        if (!enquiry.is_read_only) enquiryId = enquiry.id
       }
 
       // 2. Create design in PostgreSQL
       const created = await designApi.createDesign({
         title: title.trim(),
-        description: `Client: ${client.trim()}. Assigned Lead: ${designer}`,
+        description: [client.trim() && `Client: ${client.trim()}`, !enquiryId && enquiryCode.trim() && `Enquiry: ${enquiryCode.trim()}`].filter(Boolean).join('. ') || undefined,
+        assigned_designer_id: designer || null,
         priority: 'Medium',
         enquiry_id: enquiryId,
         expected_completion_date: dueDate || null,
@@ -59,7 +68,7 @@ export function DesignFormModal({
         title: created.title,
         client,
         enquiryCode: created.enquiry_number || enquiryCode,
-        designer,
+        designer: created.assigned_designer_name || "Unassigned",
         version: 'v1.0',
         status: 'pending',
         dueDate: created.expected_completion_date || dueDate,
@@ -68,7 +77,7 @@ export function DesignFormModal({
       }
 
       onCreateSuccess(newDesign)
-      toast.success('Design Assigned', `${newDesign.code} saved to database and assigned to ${designer}`)
+      toast.success('Design saved', `${newDesign.code} · ${newDesign.designer}`)
       onClose()
       setTitle('')
     } catch (err: any) {
@@ -119,11 +128,7 @@ export function DesignFormModal({
             label="Lead Designer"
             value={designer}
             onChange={(e) => setDesigner(e.target.value)}
-            options={[
-              { value: 'Maya Krishnan', label: 'Maya Krishnan (Senior Architect)' },
-              { value: 'Arjun Sen', label: 'Arjun Sen (CAD Specialist)' },
-              { value: 'Neha Varma', label: 'Neha Varma (3D Visualizer)' },
-            ]}
+            options={[{ value: '', label: 'Unassigned' }, ...designers.map((item) => ({ value: item.id, label: item.name }))]}
           />
           <Input
             label="Target Delivery Date"
