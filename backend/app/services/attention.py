@@ -51,6 +51,12 @@ class AttentionDate(Base):
     event_date: Mapped[date]
 
 
+class FollowUpRemark(Base):
+    __tablename__ = "quotation_follow_up_remarks"
+    record_key: Mapped[str] = mapped_column(String(180), primary_key=True)
+    remarks: Mapped[str] = mapped_column(String(2000))
+
+
 class ActionItem(BaseModel):
     key: str
     department_id: str
@@ -67,6 +73,7 @@ class ActionItem(BaseModel):
     priority: Literal["Critical", "High", "Upcoming"] | None = None
     date_label: str | None = None
     event_date: date | None = None
+    remarks: str = ""
     editable: bool = False
 
 

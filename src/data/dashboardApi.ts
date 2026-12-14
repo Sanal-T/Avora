@@ -51,6 +51,7 @@ export type ApiActionItem = {
   priority: AttentionPriority | null
   date_label: string | null
   event_date: string | null
+  remarks?: string
   editable: boolean
 }
 
@@ -259,6 +260,13 @@ export async function getAttentionDates({
     `/api/dashboard/attention-dates${params.size ? `?${params.toString()}` : ''}`,
     { signal },
   )
+}
+
+export function saveFollowUpRemarks(recordKey: string, remarks: string) {
+  return apiFetch<{ remarks: string }>('/api/dashboard/follow-up-remarks', {
+    method: 'PUT',
+    body: JSON.stringify({ record_key: recordKey, remarks }),
+  })
 }
 
 export async function saveAttentionDate(

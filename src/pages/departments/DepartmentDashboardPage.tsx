@@ -34,7 +34,7 @@ import {
   type Quotation,
 } from '../../lib/api'
 import { getCachedData, invalidateCache, setCachedData } from '../../lib/cache'
-import { getAttentionDates, saveAttentionDate, type ApiActionItem } from '../../data/dashboardApi'
+import { getAttentionDates, saveAttentionDate, saveFollowUpRemarks, type ApiActionItem } from '../../data/dashboardApi'
 import { toast } from '../../lib/toast'
 
 interface DashboardRecord {
@@ -154,6 +154,7 @@ export function DepartmentDashboardPage({
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [selectedFilter, setSelectedFilter] = useState<string>(() => searchParams.get('status') || 'all')
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '')
+  const [attentionMessage, setAttentionMessage] = useState('Loading follow-ups…')
   const [attentionDates, setAttentionDates] = useState<ApiActionItem[]>([])
   const [savingAttentionKey, setSavingAttentionKey] = useState<string | null>(null)
   const [page, setPage] = useState(1)
@@ -178,12 +179,17 @@ export function DepartmentDashboardPage({
       return
     }
     const controller = new AbortController()
+    setAttentionMessage('Loading follow-ups…')
     getAttentionDates({ department: departmentId, signal: controller.signal })
       .then((res) => {
-        if (!controller.signal.aborted) setAttentionDates(res.items)
+        if (controller.signal.aborted) return
+        setAttentionDates(res.items)
+        setAttentionMessage(res.unavailable_sources?.length ? 'Some follow-up sources are unavailable.' : '')
       })
       .catch(() => {
-        if (!controller.signal.aborted) setAttentionDates([])
+        if (controller.signal.aborted) return
+        setAttentionDates([])
+        setAttentionMessage('Unable to load follow-ups. Try Refresh.')
       })
     return () => controller.abort()
   }, [departmentId, refreshTrigger])
@@ -391,7 +397,6 @@ export function DepartmentDashboardPage({
           date_from: dateFrom,
           date_to: dateTo,
           compact: true,
-          include_follow_ups: true,
         })
         const items = res.items || []
         const mapped = items.map((q) => {
@@ -1028,46 +1033,11 @@ export function DepartmentDashboardPage({
           </div>
         </Card>
       ) : departmentId === 'quotations' && quotationTab === 'follow_up' ? (
-        <Card className="p-5 space-y-4">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">Quotation Follow-Ups</h3>
-            <p className="text-xs text-muted-foreground">
-              Customer comments, quotation deadline, contacted person, reminder date, and remarks.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground">
-                  <th className="py-2.5 pr-3 font-semibold whitespace-nowrap">Quotation</th>
-                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Deadline</th>
-                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Contacted</th>
-                  <th className="py-2.5 px-3 font-semibold">Customer Comments</th>
-                  <th className="py-2.5 px-3 font-semibold whitespace-nowrap">Reminder Date</th>
-                  <th className="py-2.5 pl-3 font-semibold">Remarks</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {rawQuotations.flatMap((q) =>
-                  (q.follow_ups || []).map((f: any) => (
-                    <tr key={f.id} className="hover:bg-muted/30">
-                      <td className="py-2.5 pr-3 font-mono font-semibold text-primary whitespace-nowrap align-top">
-                        <Link to={`/quotations/${q.id}`} className="hover:underline">
-                          {q.quotation_number}
-                        </Link>
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-muted-foreground whitespace-nowrap align-top">{q.valid_until || '—'}</td>
-                      <td className="py-2.5 px-3 align-top">{f.contacted_person || q.customer_company || '—'}</td>
-                      <td className="py-2.5 px-3 text-muted-foreground align-top">{f.customer_response || '—'}</td>
-                      <td className="py-2.5 px-3 font-mono whitespace-nowrap align-top">{f.next_follow_up_date || f.scheduled_date || '—'}</td>
-                      <td className="py-2.5 pl-3 text-muted-foreground align-top">{f.notes || '—'}</td>
-                    </tr>
-                  )),
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        attentionDates.length === 0 && (
+          <Card className="p-5 text-xs text-muted-foreground">
+            {attentionMessage || 'No quotation follow-ups available.'}
+          </Card>
+        )
       ) : showSentToProduction ? (
         <Card className="p-5 space-y-4">
           <div>
@@ -1410,12 +1380,12 @@ export function DepartmentDashboardPage({
         <Card className="p-5 space-y-3">
           <div>
             <h3 className="text-sm font-semibold text-foreground">
-              {departmentId === 'designs' ? 'Design Customer Approval Dates' : 'Quotation Follow-up Activity Dates'}
+              {departmentId === 'designs' ? 'Design Customer Approval Dates' : 'Quotation Follow-Ups'}
             </h3>
             <p className="text-xs text-muted-foreground">
               {departmentId === 'designs'
                 ? 'Records awaiting customer design approval. Authorised staff can record when approval was requested.'
-                : 'Quotations awaiting follow-up. Authorised staff can record the last sent or contacted date.'}
+                : 'Record the last contact date and save remarks for each follow-up.'}
             </p>
           </div>
           <div className="overflow-x-auto">
@@ -1428,6 +1398,7 @@ export function DepartmentDashboardPage({
                   <th className="py-2 pl-3 font-semibold whitespace-nowrap">
                     {attentionDates[0]?.date_label || 'Activity date'}
                   </th>
+                  {departmentId === 'quotations' && <th className="py-2 px-3 font-semibold w-[28%]">Remarks</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -1464,6 +1435,13 @@ export function DepartmentDashboardPage({
                         className="h-7 rounded border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60"
                       />
                     </td>
+                    {departmentId === 'quotations' && (
+                      <td className="py-2 px-3">
+                        <FollowUpRemarks item={item} onSaved={(remarks) =>
+                          setAttentionDates((rows) => rows.map((row) => row.key === item.key ? { ...row, remarks } : row))
+                        } />
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -1472,5 +1450,46 @@ export function DepartmentDashboardPage({
         </Card>
       )}
     </PageContainer>
+  )
+}
+
+function FollowUpRemarks({ item, onSaved }: { item: ApiActionItem; onSaved: (remarks: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const saved = item.remarks || ''
+
+  async function save() {
+    if (draft === null || saving) return
+    setSaving(true)
+    try {
+      const result = await saveFollowUpRemarks(item.key, draft)
+      onSaved(result.remarks)
+      setDraft(null)
+      toast.success('Remarks saved', item.reference)
+    } catch (error) {
+      toast.error('Could not save remarks', error instanceof Error ? error.message : 'Try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex min-w-56 items-center gap-2">
+      <textarea
+        aria-label={`Remarks for ${item.reference}`}
+        placeholder="Add remarks"
+        rows={2}
+        maxLength={2000}
+        className="min-w-0 flex-1 resize-y rounded border border-border bg-background px-2 py-1 text-xs focus:ring-1 focus:ring-primary"
+        disabled={!item.editable || saving}
+        value={draft ?? saved}
+        onChange={(event) => setDraft(event.target.value === saved ? null : event.target.value)}
+      />
+      {draft !== null && (
+        <Button size="sm" variant="outline" disabled={saving} onClick={save}>
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+      )}
+    </div>
   )
 }

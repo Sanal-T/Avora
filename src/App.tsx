@@ -192,7 +192,7 @@ export default function App() {
   const replayIntro = () => {
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setIntroVisible(true)
   }
-  const [rangeId, setRangeId] = useState<RangeKey>('all')
+  const [rangeId, setRangeId] = useState<RangeKey>('month')
   const [overview, setOverview] = useState<DashboardOverviewResponse & { loading?: boolean; error?: boolean }>({
     source: 'database',
     departments: [],

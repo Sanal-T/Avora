@@ -3,7 +3,9 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
@@ -32,6 +34,8 @@ from app.services import (
 )
 from app.services.attention import (
     ActionItem as AttentionActionItem,
+    EDIT_ROLES,
+    FollowUpRemark,
     collect as collect_attention,
     save_attention_date,
 )
@@ -595,8 +599,36 @@ def get_attention_dates(
     records = list(attention_queue.records.values())
     if dept_filter and dept_filter != "all":
         records = [item for item in records if item.department_id == dept_filter]
+    keys = [item.key for item in records if item.department_id == "quotations"]
+    if keys:
+        remarks = dict(db.query(FollowUpRemark.record_key, FollowUpRemark.remarks)
+                       .filter(FollowUpRemark.record_key.in_(keys)).all())
+        for item in records:
+            item.remarks = remarks.get(item.key, "")
     records.sort(key=lambda item: (item.event_date is not None, item.event_date or date.max, item.reference, item.key))
     return AttentionDatesResponse(items=records, unavailable_sources=attention_queue.unavailable_sources)
+
+
+class RemarkUpdate(BaseModel):
+    record_key: str = Field(max_length=180, pattern=r"^(follow|local-follow):[a-zA-Z0-9-]+$")
+    remarks: str = Field(max_length=2000)
+
+
+@router.put("/follow-up-remarks")
+def save_remark(
+    payload: RemarkUpdate,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_roles(list(EDIT_ROLES["quotations"])))],
+):
+    queue = collect_attention(db, current_user, FINANCE_VIEW_ROLES, FINANCE_EDIT_ROLES)
+    if payload.record_key not in queue.records:
+        raise HTTPException(404, "Follow-up unavailable. Refresh and try again.")
+    remarks = payload.remarks.strip()
+    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+    statement = insert(FollowUpRemark).values(record_key=payload.record_key, remarks=remarks)
+    db.execute(statement.on_conflict_do_update(index_elements=["record_key"], set_={"remarks": remarks}))
+    db.commit()
+    return {"remarks": remarks}
 
 
 @router.put("/attention-dates")
