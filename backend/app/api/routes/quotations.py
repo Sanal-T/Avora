@@ -1,7 +1,7 @@
 import uuid
 from datetime import date
 from typing import Annotated
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, HTTPException, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_active_user, get_db, require_roles
@@ -18,6 +18,8 @@ from app.schemas.quotation import (
 )
 from app.services import quotation_service
 
+from app.sync.mirror_readers import list_sync_quotations_as_read
+
 router = APIRouter()
 
 
@@ -28,6 +30,7 @@ def list_quotations(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=5000),
     status: str | None = Query(default=None),
+    dashboard_filter: str | None = Query(default=None),
     search: str | None = Query(default=None),
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
@@ -39,6 +42,7 @@ def list_quotations(
         page=page,
         page_size=page_size,
         status_filter=status,
+        dashboard_filter=dashboard_filter,
         search=search,
         date_from=date_from,
         date_to=date_to,
@@ -73,7 +77,15 @@ def get_quotation(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_active_user)],
 ) -> QuotationRead:
-    quotation = quotation_service.get_quotation(db, quotation_id)
+    try:
+        quotation = quotation_service.get_quotation(db, quotation_id)
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+        record = next((row for row in list_sync_quotations_as_read(db, include_details=True) if row.id == quotation_id), None)
+        if record is None:
+            raise
+        return record
     return quotation_service._to_quotation_read(quotation)
 
 

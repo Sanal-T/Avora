@@ -100,6 +100,22 @@ def video_format(file: BinaryIO) -> tuple[str, str]:
     raise HTTPException(415, "Choose an MP4, MOV, or WebM video.")
 
 
+def existing_video_is_saved(db, submission_id: uuid.UUID, size: int) -> bool:
+    feedback_id = db.scalar(select(models.Feedback.id).where(
+        models.Feedback.video_submission_id == submission_id
+    ))
+    if feedback_id is None:
+        return False
+    attachments = db.scalars(select(models.Attachment).where(
+        models.Attachment.entity_type == "feedback",
+        models.Attachment.entity_id == str(feedback_id),
+        models.Attachment.file_size == size,
+    ))
+    if any(Path(item.storage_path).is_file() and Path(item.storage_path).stat().st_size == size for item in attachments):
+        return True
+    raise HTTPException(503, "Existing feedback video is missing or incomplete.")
+
+
 def save_feedback(
     submission_id: uuid.UUID, name: str, division: str, job_card: str, video: UploadFile,
     *, rating: int | None, comments: str, suggestions: str, received_at: datetime | None = None,
@@ -110,7 +126,7 @@ def save_feedback(
     path = None
     try:
         with SessionLocal.begin() as db:
-            if db.scalar(select(models.Feedback.id).where(models.Feedback.video_submission_id == submission_id)):
+            if existing_video_is_saved(db, submission_id, video.size):
                 return
             received_at = received_at or datetime.now(timezone.utc)
             feedback = models.Feedback(
@@ -130,6 +146,8 @@ def save_feedback(
                     output.write(chunk)
                 output.flush()
                 os.fsync(output.fileno())
+            if target.stat().st_size != video.size:
+                raise OSError("Incomplete feedback video")
             db.add(models.Attachment(
                 entity_type="feedback", entity_id=str(feedback.id), file_name=f"Video feedback{extension}",
                 file_size=video.size, mime_type=mime, storage_path=str(path),
@@ -139,7 +157,7 @@ def save_feedback(
             path.unlink(missing_ok=True)
         if isinstance(exc, IntegrityError):
             with SessionLocal() as db:
-                if db.scalar(select(models.Feedback.id).where(models.Feedback.video_submission_id == submission_id)):
+                if existing_video_is_saved(db, submission_id, video.size):
                     return
         logger.exception("Video feedback could not be saved")
         raise HTTPException(503, "Could not save the video. Please retry.") from exc
