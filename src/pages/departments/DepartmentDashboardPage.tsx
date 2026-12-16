@@ -33,6 +33,7 @@ import {
   filesApi,
   type ConfirmedProductionRecord,
   type Quotation,
+  type QuotationEnquiry,
 } from '../../lib/api'
 import { getCachedData, invalidateCache, setCachedData } from '../../lib/cache'
 import { getAttentionDates, saveAttentionDate, saveFollowUpRemarks, type ApiActionItem } from '../../data/dashboardApi'
@@ -141,14 +142,19 @@ export function DepartmentDashboardPage({
   const [serverTotal, setServerTotal] = useState(initialRecords?.total)
   const [records, setRecords] = useState<DashboardRecord[]>(initialRecords?.records || [])
   const [rawQuotations, setRawQuotations] = useState<Quotation[]>(initialRecords?.rawQuotations || [])
-  const [quotationTab, setQuotationTab] = useState<'overview' | 'follow_up' | 'sent_to_production'>(() => {
+  const [quotationTab, setQuotationTab] = useState<'overview' | 'follow_up' | 'sent_to_production' | 'sent_to_customer'>(() => {
     const t = searchParams.get('tab')
-    return t === 'follow_up' || t === 'sent_to_production' ? t : 'overview'
+    return t === 'follow_up' || t === 'sent_to_production' || t === 'sent_to_customer' ? t : 'overview'
   })
   const [productionEnquiries, setProductionEnquiries] = useState<ConfirmedProductionRecord[]>([])
   const [loadingProductionEnquiries, setLoadingProductionEnquiries] = useState(false)
   const [productionEnquiryError, setProductionEnquiryError] = useState(false)
   const showSentToProduction = departmentId === 'quotations' && quotationTab === 'sent_to_production'
+  const showSentToCustomer = departmentId === 'quotations' && quotationTab === 'sent_to_customer'
+  const showConverted = departmentId === 'quotations' && quotationTab === 'overview' && selectedFilter === 'converted'
+  const [customerEnquiries, setCustomerEnquiries] = useState<QuotationEnquiry[]>([])
+  const [confirmedEnquiries, setConfirmedEnquiries] = useState<DashboardRecord[]>([])
+  const [customerLoadState, setCustomerLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [rawFeedback, setRawFeedback] = useState<any[]>(initialRecords?.rawFeedback || [])
   const [feedbackFiles, setFeedbackFiles] = useState<Record<string, { id: string; file_name: string }[]>>(
     initialRecords?.feedbackFiles || {},
@@ -167,9 +173,13 @@ export function DepartmentDashboardPage({
   const [showScheduledJobs, setShowScheduledJobs] = useState(false)
   const [selectedCalendarJob, setSelectedCalendarJob] = useState<ConfirmedProductionRecord>()
   const [editingCalendarSlot, setEditingCalendarSlot] = useState<ProductionSlot | null>(null)
-  const [loadingRecords, setLoadingRecords] = useState(!initialRecords)
-  const refreshingRecords = loadingRecords || (showSentToProduction && loadingProductionEnquiries)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [registerLoading, setLoadingRecords] = useState(!initialRecords)
+  const loadingRecords = showConverted ? customerLoadState === 'loading' : registerLoading
+  const refreshingRecords = showSentToCustomer ? customerLoadState === 'loading' : loadingRecords || (showSentToProduction && loadingProductionEnquiries)
+  const [registerError, setLoadError] = useState<string | null>(null)
+  const loadError = showConverted
+    ? (customerLoadState === 'error' ? 'Could not load Work Confirmed enquiries.' : null)
+    : registerError
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [attentionMessage, setAttentionMessage] = useState('Loading follow-ups…')
   const [attentionDates, setAttentionDates] = useState<ApiActionItem[]>([])
@@ -183,7 +193,7 @@ export function DepartmentDashboardPage({
       setPage(1)
     }
     const t = searchParams.get('tab')
-    if (departmentId === 'quotations' && (t === 'overview' || t === 'follow_up' || t === 'sent_to_production')) {
+    if (departmentId === 'quotations' && (t === 'overview' || t === 'follow_up' || t === 'sent_to_production' || t === 'sent_to_customer')) {
       setQuotationTab(t)
     }
   }, [searchParams, departmentId])
@@ -241,13 +251,51 @@ export function DepartmentDashboardPage({
   }, [showProductionCalendar, refreshTrigger])
 
   useEffect(() => {
-    if (departmentId !== 'production' && !showSentToProduction) return
+    if (departmentId !== 'production' && departmentId !== 'quotations') return
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') setRefreshTrigger((prev) => prev + 1)
     }
     document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => document.removeEventListener('visibilitychange', refreshWhenVisible)
-  }, [departmentId, showSentToProduction])
+  }, [departmentId])
+
+  useEffect(() => {
+    if (departmentId !== 'quotations' || (quotationTab !== 'overview' && !showSentToCustomer)) return
+    const controller = new AbortController()
+    setCustomerLoadState('loading')
+    setCustomerEnquiries([])
+    setConfirmedEnquiries([])
+    enquiryApi.listQuotationEnquiries(dateFrom, dateTo, controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return
+        const confirmed: DashboardRecord[] = []
+        const sent: QuotationEnquiry[] = []
+        for (const item of items) {
+          if (item.source_status?.trim().toLowerCase() !== 'work confirmed') {
+            sent.push(item)
+            continue
+          }
+          confirmed.push({
+            id: item.id,
+            code: item.quotation_number?.trim() || `ENQ-${item.sl_no ?? item.id}`,
+            title: item.project_name?.trim() || '—',
+            clientName: item.client_name?.trim() || '—',
+            subtitle: item.remarks?.trim() || undefined,
+            budget: item.quotation_amount == null ? undefined : `₹${Number(item.quotation_amount).toLocaleString('en-IN')}`,
+            status: 'converted',
+            sourceStatus: item.source_status,
+            schedulerLink: schedulerEnquiryUrl(item.id),
+          })
+        }
+        setConfirmedEnquiries(confirmed)
+        setCustomerEnquiries(sent)
+        setCustomerLoadState('ready')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCustomerLoadState('error')
+      })
+    return () => controller.abort()
+  }, [departmentId, quotationTab, showSentToCustomer, dateFrom, dateTo, refreshTrigger])
 
   useEffect(() => {
     if (!showSentToProduction) return
@@ -274,7 +322,16 @@ export function DepartmentDashboardPage({
     return () => { active = false }
   }, [showSentToProduction, refreshTrigger])
 
-  const sentToProductionRows = useMemo(() => {
+  const sentRows = useMemo(() => {
+    if (showSentToCustomer) {
+      return customerEnquiries.map((item) => ({
+        id: item.id,
+        reference: item.quotation_number?.trim() || `ENQ-${item.sl_no ?? item.id}`,
+        customerProject: [item.client_name?.trim(), item.project_name?.trim()].filter(Boolean).join(' / ') || '—',
+        amount: item.quotation_amount,
+        status: item.source_status?.trim() || 'Sent to Costumer',
+      }))
+    }
     if (!showSentToProduction) return []
     const enquiryQuoteNumbers = new Set(
       productionEnquiries.map((item) => item.confirmed_quotation_no?.trim().toLowerCase()).filter(Boolean),
@@ -304,7 +361,7 @@ export function DepartmentDashboardPage({
           status: 'converted',
         })),
     ]
-  }, [showSentToProduction, productionEnquiries, rawQuotations])
+  }, [showSentToCustomer, customerEnquiries, showSentToProduction, productionEnquiries, rawQuotations])
 
   // Load summary KPIs (SWR cached per department & range)
   useEffect(() => {
@@ -334,6 +391,7 @@ export function DepartmentDashboardPage({
 
   // Load actual department data with instant SWR hydration + fast compact backend fetch
   useEffect(() => {
+    if (showConverted) return
     let isMounted = true
     const controller = new AbortController()
     const isManualRefresh = refreshTrigger !== handledRefreshRef.current
@@ -542,7 +600,7 @@ export function DepartmentDashboardPage({
       isMounted = false
       controller.abort()
     }
-  }, [focusedDesign, departmentId, recordsCacheKey, dateFrom, dateTo, refreshTrigger, showSentToProduction, showProductionCalendar, showDroppedDesigns])
+  }, [focusedDesign, departmentId, recordsCacheKey, dateFrom, dateTo, refreshTrigger, showSentToProduction, showProductionCalendar, showDroppedDesigns, showConverted])
 
   // Build KPI Options
   const kpis: {
@@ -562,6 +620,14 @@ export function DepartmentDashboardPage({
         },
         ...liveSummary.metrics.map((m) => {
           const filterKey = normalizeFilterKey(m.label)
+          if (departmentId === 'quotations' && filterKey === 'converted') {
+            return {
+              label: m.label,
+              value: customerLoadState === 'ready' ? String(confirmedEnquiries.length) : '—',
+              note: customerLoadState === 'error' ? 'Scheduler unavailable' : 'Work Confirmed enquiries',
+              filterKey,
+            }
+          }
           return {
             label: m.label,
             value: m.value,
@@ -590,7 +656,7 @@ export function DepartmentDashboardPage({
     return [
       { label: `Total ${meta.label}`, value: String(totalCount), note: 'All records', filterKey: 'all' },
     ]
-  }, [liveSummary, records, departmentId, meta.label])
+  }, [liveSummary, records, departmentId, meta.label, confirmedEnquiries, customerLoadState])
 
   // Attention Items
   const attentionItems = useMemo(() => {
@@ -608,8 +674,8 @@ export function DepartmentDashboardPage({
 
   // Filtered & Searched records
   const filteredRecords = useMemo(() => {
-    if (pagedRegister) return records
-    return records.filter((rec) => {
+    if (pagedRegister && !showConverted) return records
+    return (showConverted ? confirmedEnquiries : records).filter((rec) => {
       // 1. Status Filter
       if (selectedFilter !== 'all') {
         const recStatus = (rec.status || '').toLowerCase().replace(/\s+/g, '_')
@@ -634,17 +700,17 @@ export function DepartmentDashboardPage({
 
       return true
     })
-  }, [records, selectedFilter, searchQuery, pagedRegister])
+  }, [records, selectedFilter, searchQuery, pagedRegister, showConverted, confirmedEnquiries])
 
   // Pagination
-  const matchingCount = pagedRegister ? serverTotal ?? 0 : filteredRecords.length
+  const matchingCount = pagedRegister && !showConverted ? serverTotal ?? 0 : filteredRecords.length
   const totalPages = Math.ceil(matchingCount / pageSize) || 1
   useEffect(() => { if (!loadingRecords) setPage((current) => Math.min(current, totalPages)) }, [loadingRecords, totalPages])
   const paginatedRecords = useMemo(() => {
-    if (pagedRegister) return filteredRecords
+    if (pagedRegister && !showConverted) return filteredRecords
     const start = (page - 1) * pageSize
     return filteredRecords.slice(start, start + pageSize)
-  }, [filteredRecords, page, pageSize, pagedRegister])
+  }, [filteredRecords, page, pageSize, pagedRegister, showConverted])
 
   const recordsPager = (
     totalPages > 1 && (
@@ -775,6 +841,7 @@ export function DepartmentDashboardPage({
             { id: 'overview', label: 'Quotations Management' },
             { id: 'follow_up', label: 'Follow Up' },
             { id: 'sent_to_production', label: 'Sent to Production' },
+            { id: 'sent_to_customer', label: 'Sent to Costumer' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -1254,15 +1321,17 @@ export function DepartmentDashboardPage({
             {attentionMessage || 'No quotation follow-ups available.'}
           </Card>
         )
-      ) : showSentToProduction ? (
+      ) : showSentToProduction || showSentToCustomer ? (
         <Card className="p-5 space-y-4">
-          <div>
+          {showSentToCustomer ? (
+            <h3 className="text-sm font-semibold text-foreground">Sent to Costumer</h3>
+          ) : <div>
             <h3 className="text-sm font-semibold text-foreground">Sent to Production</h3>
             <p className="text-xs text-muted-foreground">
               Enquiries in production and quotations transferred to Production.
             </p>
-          </div>
-          {productionEnquiryError && (
+          </div>}
+          {showSentToProduction && productionEnquiryError && (
             <p role="alert" className="text-xs text-destructive">Could not load Scheduler production enquiries. Use Refresh to retry.</p>
           )}
           <div className="overflow-x-auto">
@@ -1276,9 +1345,15 @@ export function DepartmentDashboardPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {sentToProductionRows.map((row) => (
+                {sentRows.map((row) => (
                   <tr key={row.id} className="hover:bg-muted/30">
-                    <td className="py-2.5 pr-3 font-mono font-semibold text-primary whitespace-nowrap">{row.reference}</td>
+                    <td className="py-2.5 pr-3 font-mono font-semibold text-primary whitespace-nowrap">
+                      {showSentToCustomer ? (
+                        <a href={schedulerEnquiryUrl(row.id)} target="_blank" rel="noreferrer" className="hover:underline">
+                          {row.reference} <ArrowUpRight className="inline size-3" />
+                        </a>
+                      ) : row.reference}
+                    </td>
                     <td className="py-2.5 px-3">{row.customerProject}</td>
                     <td className="py-2.5 px-3 font-mono whitespace-nowrap">
                       {row.amount == null || row.amount === '' ? '—' : `₹${Number(row.amount).toLocaleString('en-IN')}`}
@@ -1288,10 +1363,14 @@ export function DepartmentDashboardPage({
                     </td>
                   </tr>
                 ))}
-                {!sentToProductionRows.length && (
+                {!sentRows.length && (
                   <tr>
                     <td colSpan={4} className="py-4 text-center text-muted-foreground">
-                      {refreshingRecords ? 'Loading production records…'
+                      {showSentToCustomer ? (
+                        customerLoadState === 'loading' ? 'Loading enquiries…'
+                          : customerLoadState === 'error' ? 'Could not load Scheduler enquiries. Use Refresh to retry.'
+                          : 'No enquiries sent to customers in this date range.'
+                      ) : refreshingRecords ? 'Loading production records…'
                         : loadError || productionEnquiryError ? 'Production records could not be fully loaded.'
                         : 'No records sent to production.'}
                     </td>

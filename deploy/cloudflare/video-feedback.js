@@ -5,6 +5,8 @@ const MAX_VIDEO = 50 * 1024 * 1024
 const MAX_INBOX = 256 * 1024 * 1024
 const PUBLIC = '/api/public/video-feedback'
 const PRIVATE = '/api/feedback-sync'
+const PHOTOS = '/api/feedback-photos'
+const PHOTO_LIFETIME = 90 * 24 * 60 * 60 * 1000
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 const publicPath = new RegExp(`^${PUBLIC}/(${UUID})/(finish|chunks/(\\d+))$`)
 const privatePath = new RegExp(`^${PRIVATE}/(${UUID})/(ack|chunks/(\\d+))$`)
@@ -33,6 +35,36 @@ async function readText(request, maxLength) {
     await reader.cancel()
   }
   return new TextDecoder().decode(bytes.subarray(0, count))
+}
+
+async function uploadPhoto(request, env) {
+  if ((env.FEEDBACK_PHOTO_TOKEN?.length || 0) < 32) return json({ detail: 'Photo hosting is unavailable.' }, 503)
+  const encoder = new TextEncoder()
+  const expected = encoder.encode('Bearer ' + env.FEEDBACK_PHOTO_TOKEN)
+  const provided = encoder.encode(request.headers.get('Authorization') || '')
+  if (expected.length !== provided.length || !crypto.subtle.timingSafeEqual(expected, provided)) {
+    return json({ detail: 'Unauthorized.' }, 401)
+  }
+  const encoded = await readText(request, 860000)
+  if (encoded.length % 4 || !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+    throw new BadRequest('Expected a JPEG photo.')
+  }
+  const id = crypto.randomUUID()
+  const now = Date.now()
+  const result = await env.INBOX.prepare(`
+    INSERT INTO feedback_photos (id, expires_at, encoded)
+    SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM feedback_photos WHERE expires_at > ?) < 2000
+  `).bind(id, now + PHOTO_LIFETIME, encoded, now).run()
+  if (!result.meta.changes) return json({ detail: 'Photo storage is full.' }, 503)
+  return json({ id }, 201)
+}
+
+async function getPhoto(db, id) {
+  const row = await db.prepare('SELECT encoded FROM feedback_photos WHERE id = ? AND expires_at > ?').bind(id, Date.now()).first()
+  if (!row) return json({ detail: 'Photo unavailable.' }, 404)
+  return new Response(Uint8Array.from(atob(row.encoded), char => char.charCodeAt(0)), {
+    headers: { ...headers, 'Content-Type': 'image/jpeg' }
+  })
 }
 
 function videoSupported(encoded) {
@@ -169,8 +201,13 @@ export default {
       if (request.method === 'GET' && path === '/') {
         return new Response(feedbackPage.replace('<body>', `<body data-chunk-size="${CHUNK_SIZE}">`), {
           headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'no-referrer',
-            'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" },
+            'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" },
         })
+      }
+      if (request.method === 'POST' && path === PHOTOS) return await uploadPhoto(request, env)
+      if (request.method === 'GET' && path.startsWith(PHOTOS + '/')) {
+        const id = path.slice(PHOTOS.length + 1)
+        if (new RegExp('^' + UUID + '$').test(id)) return await getPhoto(env.INBOX, id)
       }
       if (path.startsWith(`${PRIVATE}/`)) return await officeRequest(request, env, path)
       if (request.method === 'POST' && path === `${PUBLIC}/init`) {
@@ -191,6 +228,7 @@ export default {
     }
   },
   async scheduled(_event, env) {
+    await env.INBOX.prepare('DELETE FROM feedback_photos WHERE expires_at <= ?').bind(Date.now()).run()
     const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
     await env.INBOX.prepare("DELETE FROM submissions WHERE state = 'uploading' AND received_at < ?").bind(cutoff).run()
   },

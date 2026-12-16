@@ -102,7 +102,9 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
 
     const contentType = response.headers.get('content-type') || ''
     const isJson = contentType.includes('application/json')
-    const data = isJson ? await response.json() : await response.text()
+    const data = response.ok && contentType.includes('application/pdf')
+      ? await response.blob()
+      : isJson ? await response.json() : await response.text()
 
     if (requestSession !== sessionVersion && response.status !== 401) throw new DOMException("Session changed", "AbortError")
 
@@ -277,7 +279,38 @@ export interface EnquiryCreateInput {
   assigned_employee_id?: string | null
 }
 
+export interface QuotationEnquiry {
+  id: string
+  sl_no: number | null
+  source_status: string | null
+  client_name: string | null
+  project_name: string | null
+  quotation_number?: string | null
+  quotation_amount?: number | string | null
+  remarks?: string | null
+}
+
 export const enquiryApi = {
+  async listQuotationEnquiries(dateFrom: string | undefined, dateTo: string | undefined, signal: AbortSignal) {
+    const query = new URLSearchParams()
+    if (dateFrom) query.set('date_from', dateFrom)
+    if (dateTo) query.set('date_to', dateTo)
+    const enquiries = new Map<string, QuotationEnquiry>()
+    for (let page = 1; ; page++) {
+      query.set('page', String(page))
+      const result = await apiFetch<{ items: QuotationEnquiry[]; has_more: boolean }>(
+        `/api/dashboard/registers/enquiries?${query}`, { signal },
+      )
+      for (const item of result.items) {
+        const status = item.source_status?.trim().toLowerCase()
+        if (status === 'work confirmed' || status === 'sent to client' || status === 'sent to costumer' || status === 'sent to customer') {
+          enquiries.set(item.id, item)
+        }
+      }
+      if (!result.has_more || !result.items.length) return [...enquiries.values()]
+    }
+  },
+
   async list(params: { page?: number; page_size?: number; status?: string; dashboard_filter?: string; signal?: AbortSignal; search?: string; date_from?: string; date_to?: string; compact?: boolean } = {}): Promise<EnquiryListResponse> {
     const query = new URLSearchParams()
     if (params.page) query.set('page', params.page.toString())
@@ -981,6 +1014,12 @@ export interface QuotationStatusUpdateInput {
 }
 
 export interface Quotation {
+  options?: { label: string; total: number | string | null }[]
+  option_index?: number | null
+  saved_option_index?: number | null
+  project_name?: string | null
+  sent_date?: string | null
+  sections?: { title: string; rows: Record<string, string>[] }[]
   is_read_only?: boolean
   id: string
   quotation_number: string

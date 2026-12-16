@@ -162,6 +162,9 @@ def _build_designs_summary(db: Session, date_from: date | None = None, date_to: 
 
 def _build_quotations_summary(db: Session, date_from: date | None = None, date_to: date | None = None) -> tuple[DepartmentSummary, Any]:
     q_summary = quotation_service.get_quotation_summary(db, date_from=date_from, date_to=date_to)
+    converted = q_summary.converted_quotations
+    if uses_scheduler_workflow(db):
+        converted = len(read_original_rows(db, SyncEnquiry, date_from, date_to, source_status="work confirmed"))
     card = DepartmentSummary(
         id="quotations",
         name="Quotations",
@@ -170,7 +173,7 @@ def _build_quotations_summary(db: Session, date_from: date | None = None, date_t
         metrics=[
             Metric(label="Approved", value=str(q_summary.approved_quotations)),
             Metric(label="Pending", value=str(q_summary.pending_quotations)),
-            Metric(label="Converted", value=str(q_summary.converted_quotations)),
+            Metric(label="Converted", value=str(converted)),
         ],
         trend=f"{_format_inr(q_summary.approved_value)} approved",
     )
@@ -712,7 +715,7 @@ def get_department_summary(
 
 REGISTER_FIELDS = {
     "quotations": (SyncQuotation, "quote_no quote_id quote_version project_name client_name selected_option_label active_option_index source_rounded_total source_tax_amount include_tax source_grand_total source_status approval_status"),
-    "enquiries": (SyncEnquiry, "sl_no project_name client_name designer_name linked_task_source_pk source_status"),
+    "enquiries": (SyncEnquiry, "sl_no project_name client_name designer_name linked_task_source_pk source_status quotation_number quotation_amount remarks"),
     "designs": (SyncDesignTask, "title assignee_source_pk task_date priority source_status reason"),
     "complaints": (SyncComplaint, "sl_no client_name complaint_details rectified_by source_status"),
 }

@@ -118,7 +118,23 @@ class QuotationRevisionCreate(BaseModel):
     tax_rate: Decimal = Field(default=Decimal("18.00"), ge=Decimal("0.00"), le=Decimal("100.00"))
 
 
+class QuotationSection(BaseModel):
+    title: str
+    rows: list[dict[str, str]]
+
+
+class QuotationOption(BaseModel):
+    label: str
+    total: Decimal | None = None
+
+
 class QuotationRead(BaseModel):
+    options: list[QuotationOption] = []
+    option_index: int | None = None
+    saved_option_index: int | None = None
+    project_name: str | None = None
+    sections: list[QuotationSection] = []
+
     id: uuid.UUID
     quotation_number: str
     revision_number: int

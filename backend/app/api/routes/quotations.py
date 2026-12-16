@@ -1,8 +1,11 @@
+import re
 import uuid
 from datetime import date
 from typing import Annotated
 from fastapi import APIRouter, HTTPException, Depends, Query, status
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
+from app.services.quotation_pdf import quotation_pdf
 
 from app.api.deps import get_current_active_user, get_db, require_roles
 from app.models.auth import User
@@ -76,17 +79,33 @@ def get_quotation(
     quotation_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_active_user)],
+    option_index: Annotated[int | None, Query(ge=0)] = None,
 ) -> QuotationRead:
     try:
         quotation = quotation_service.get_quotation(db, quotation_id)
     except HTTPException as exc:
         if exc.status_code != 404:
             raise
-        record = next((row for row in list_sync_quotations_as_read(db, include_details=True) if row.id == quotation_id), None)
+        internal = current_user.is_superuser or any(
+            role.name in {"Administrator", "Management", "Sales / Accounts"} for role in current_user.roles
+        )
+        records = list_sync_quotations_as_read(db, include_details=True, quotation_id=quotation_id, internal=internal, option_index=option_index)
+        record = next((row for row in records if row.id == quotation_id), None)
         if record is None:
             raise
         return record
     return quotation_service._to_quotation_read(quotation)
+
+
+@router.get("/{quotation_id}/report.pdf", response_class=Response)
+def download_quotation(quotation: Annotated[QuotationRead, Depends(get_quotation)]) -> Response:
+    number = re.sub(r"[^a-zA-Z0-9_.-]", "_", quotation.quotation_number)
+    if len(quotation.options) > 1:
+        number += f"-option-{quotation.option_index + 1}"
+    return Response(quotation_pdf(quotation), media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="Avora-quotation-{number}.pdf"',
+        "Cache-Control": "private, no-store",
+    })
 
 
 @router.put("/{quotation_id}", response_model=QuotationRead)

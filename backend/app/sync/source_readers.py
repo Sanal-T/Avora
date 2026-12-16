@@ -42,7 +42,7 @@ def uses_scheduler_workflow(db):
     return uses_original_databases(db) and source_enabled(SOURCE_SCHEDULER)
 
 
-def read_original_rows(db, model, date_from, date_to, *, records=False, search=None, include_details=False, offset=0, limit=None, source_status=None):
+def read_original_rows(db, model, date_from, date_to, *, records=False, search=None, include_details=False, offset=0, limit=None, source_status=None, quotation_id=None):
     table, day, summary_fields, record_fields, searchable = SOURCES[model]
     system = SOURCE_QUOTATIONS if model is SyncQuotation else SOURCE_SCHEDULER
     if not source_enabled(system):
@@ -50,6 +50,22 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
     fields = f"id, {day}, created_at, updated_at, {summary_fields}"
     filters = ["NOT COALESCE(is_break, false)"] if model is SyncDesignTask else []
     params = {}
+    if quotation_id is not None and model is SyncQuotation:
+        # Older links use mirror IDs. New source-only rows use deterministic UUIDs.
+        pk = db.query(model.source_pk).filter(model.id == quotation_id, model.source_system == system).scalar()
+        if pk is None:
+            with source_engine(system).connect() as conn:
+                pk = next((key for key in conn.scalars(text("SELECT id FROM public.quotations"))
+                           if uuid5(NAMESPACE_URL, f"avora/{system}/{table}/{key}") == quotation_id), None)
+        if pk is None:
+            return []
+        filters.append("id = :pk")
+        params["pk"] = pk
+        fields += """, site_address, contact_number, designer_name, estimator_name, category,
+            category_ref_no, specification, work_description, terms_conditions, approval_notes,
+            approved_by, material_items, material_total, expenses, expenses_total, frame_items,
+            frame_total, subtotal, profit_percent, profit_amount, pre_tax_total, is_locked,
+            locked_at, locked_by, lock_reason, images, frame_images, mockup_image"""
     if source_status:
         filters.append("lower(trim(status)) = :source_status")
         params["source_status"] = source_status
@@ -116,10 +132,19 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
             if identity and len(identity) == 4:
                 row.avora_customer_id = identity[3]
         if model is SyncQuotation:
+            if quotation_id is not None:
+                row.detail_data = data
             row.source_grand_total = parse_decimal(data["grand_total"])
             if records:
                 for key, value in extract_selected_quotation_option(data).items():
                     setattr(row, key, value)
+                if include_details:
+                    # Client-facing lines can override product names, quantities and pricing.
+                    lines = parse_json_value((row.selected_opt or {}).get("quotation_line_items"))
+                    for candidate in (lines, row.line_items_snapshot, row.selected_option_items, parse_json_value(data["products"])):
+                        if isinstance(candidate, list) and candidate:
+                            row.selected_option_items = candidate
+                            break
         if model is SyncEnquiry and data.get("linked_task_id") is not None:
             row.linked_task_source_pk = str(data["linked_task_id"])
         if model is SyncDesignTask:

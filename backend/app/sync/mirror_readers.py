@@ -13,7 +13,9 @@ from app.models.sync_mirrors import (
     SyncWorkConfirmed,
 )
 from app.sync.source_readers import original_staff_names, read_original_production, read_original_rows, uses_original_databases
-from app.sync.mapper import parse_date
+from app.sync.mapper import parse_date, parse_decimal
+from uuid import uuid5
+from app.sync.quotation_details import option_view, quotation_sections, records
 from app.schemas.design import DesignRead
 from app.schemas.enquiry import EnquiryRead
 from app.schemas.feedback import FeedbackRead
@@ -435,9 +437,12 @@ def list_sync_quotations_as_read(
     date_from: date | None = None,
     date_to: date | None = None,
     include_details: bool = False,
+    quotation_id=None,
+    internal: bool = False,
+    option_index: int | None = None,
 ) -> list[QuotationRead]:
     if uses_original_databases(db):
-        rows = read_original_rows(db, SyncQuotation, date_from, date_to, records=True, search=search, include_details=include_details)
+        rows = read_original_rows(db, SyncQuotation, date_from, date_to, records=True, search=search, include_details=include_details, quotation_id=quotation_id)
     else:
         q = db.query(SyncQuotation).filter(SyncQuotation.is_deleted.is_(False))
         if date_from:
@@ -464,30 +469,47 @@ def list_sync_quotations_as_read(
         if status_filter and mapped != status_filter and (r.source_status or "") != status_filter:
             continue
         ts = r.source_created_at or r.last_synced_at
+        details, choices = option_view(r.detail_data, option_index) if hasattr(r, "detail_data") else (None, {})
+        alternative = choices.get("option_index") != choices.get("saved_option_index")
+        selected_items = r.selected_option_items
+        if alternative:
+            option = details["options"][0]
+            selected_items = (records(option.get("quotation_line_items")) or records(option.get("products"))
+                              or records(option.get("line_items")) or records(option.get("items")))
         items: list[QuotationItemRead] = []
-        if include_details and isinstance(r.selected_option_items, list):
-            for idx, it in enumerate(r.selected_option_items):
+        if include_details and isinstance(selected_items, list):
+            for idx, it in enumerate(selected_items):
                 if isinstance(it, dict):
-                    items.append(
-                        QuotationItemRead(
-                            id=r.id,
-                            item_code=str(it.get("code") or f"ITEM-{idx + 1}"),
-                            description=str(it.get("name") or it.get("description") or "Quotation Item"),
-                            quantity=Decimal(str(it.get("qty") or it.get("quantity") or 1)),
-                            unit=str(it.get("unit") or "Nos"),
-                            unit_price=Decimal(str(it.get("rate") or it.get("unit_price") or it.get("total") or 0)),
-                            total_price=Decimal(str(it.get("total") or 0)),
-                            sort_order=idx,
-                        )
-                    )
+                    qty = parse_decimal(it.get("quantity", it.get("qty")))
+                    price = parse_decimal(it.get("rate", it.get("unit_price")))
+                    amount = parse_decimal(it.get("amount", it.get("total", it.get("rounded_total"))))
+                    items.append(QuotationItemRead(
+                        id=uuid5(r.id, str(idx)),
+                        item_code=it.get("code") and str(it["code"]) or None,
+                        description=str(it.get("title") or it.get("name") or it.get("description")
+                                        or it.get("work_description") or it.get("specification") or f"Item {idx + 1}"),
+                        quantity=qty if qty and qty > 0 else 1,
+                        unit=str(it.get("units") or it.get("unit") or ""),
+                        unit_price=max(price if price is not None else amount or 0, 0),
+                        total_price=amount if amount is not None else (price or 0) * (qty or 1),
+                        sort_order=idx,
+                    ))
         grand = r.source_grand_total if r.source_grand_total is not None else Decimal("0.00")
         rounded = r.source_rounded_total if r.source_rounded_total is not None else grand
         tax_amt = r.source_tax_amount if r.source_tax_amount is not None else Decimal("0.00")
         tax_pct = r.source_tax_percent if r.source_tax_percent is not None else Decimal("0.00")
+        if alternative:
+            grand = parse_decimal(option.get("grand_total")) or Decimal(0)
+            rounded = parse_decimal(option.get("rounded_total")) or Decimal(0)
+            tax_amt = parse_decimal(option.get("gst_amount", option.get("tax_amount"))) or Decimal(0)
+            tax_pct = parse_decimal(option.get("gst_percent", option.get("tax_percent"))) or Decimal(0)
         out.append(
             QuotationRead(
+                **choices,
                 id=r.id,
                 quotation_number=r.quote_no or r.quote_id or r.source_pk,
+                project_name=r.project_name,
+                sections=quotation_sections(details, internal) if details else [],
                 revision_number=r.quote_version or 1,
                 enquiry_id=None,
                 design_id=None,
@@ -502,7 +524,7 @@ def list_sync_quotations_as_read(
                 tax_rate=tax_pct,
                 tax_amount=tax_amt,
                 total_amount=grand,
-                approved_value=grand if mapped == "Approved" else None,
+                approved_value=grand if mapped == "Approved" and not alternative else None,
                 currency="INR",
                 sent_date=r.quote_date,
                 valid_until=None,
