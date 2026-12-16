@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { Card } from '../../../components/ui/Card'
-import { accountsApi, type SchedulerLedger, type SchedulerLedgerEntry } from '../../../lib/api'
+import { type SchedulerLedger, type SchedulerLedgerEntry } from '../../../lib/api'
 import { getAttentionDates, saveAttentionDate, type ApiActionItem } from '../../../data/dashboardApi'
 import { toast } from '../../../lib/toast'
 
@@ -17,11 +17,9 @@ const STATUS_LABELS: Record<string, string> = {
   paid: 'Paid',
 }
 
-export function SchedulerLedgerTable({ ledger, refresh, dateFrom, dateTo, initialSearch = '' }: {
-  ledger: SchedulerLedger; refresh: number; dateFrom?: string; dateTo?: string; initialSearch?: string
+export function SchedulerLedgerTable({ ledger, refresh, items, error, initialSearch = '' }: {
+  ledger: SchedulerLedger; refresh: number; items: SchedulerLedgerEntry[] | null; error: string; initialSearch?: string
 }) {
-  const [items, setItems] = useState<SchedulerLedgerEntry[] | null>(null)
-  const [error, setError] = useState('')
   const [search, setSearch] = useState(initialSearch)
   const [dueDates, setDueDates] = useState<Record<string, ApiActionItem>>({})
   const [savingKey, setSavingKey] = useState<string | null>(null)
@@ -31,15 +29,6 @@ export function SchedulerLedgerTable({ ledger, refresh, dateFrom, dateTo, initia
 
   useEffect(() => {
     const request = new AbortController()
-    setItems(null)
-    setError('')
-    accountsApi.listSchedulerLedger(ledger, { dateFrom, dateTo, signal: request.signal })
-      .then((rows) => {
-        if (!request.signal.aborted) setItems(rows)
-      })
-      .catch((err: unknown) => {
-        if (!request.signal.aborted) setError(err instanceof Error ? err.message : 'Could not load Scheduler accounts.')
-      })
     if (isWorkConfirmed) {
       getAttentionDates({ department: 'accounts', signal: request.signal })
         .then((res) => {
@@ -51,7 +40,7 @@ export function SchedulerLedgerTable({ ledger, refresh, dateFrom, dateTo, initia
         .catch(() => {})
     }
     return () => request.abort()
-  }, [ledger, refresh, dateFrom, dateTo, isWorkConfirmed])
+  }, [refresh, isWorkConfirmed])
 
   const handleDueDateChange = async (recordKey: string, nextDate: string) => {
     setSavingKey(recordKey)

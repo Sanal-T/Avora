@@ -40,6 +40,14 @@ def test_quotation_calculations_and_lifecycle(client):
     assert Decimal(str(q["total_amount"])) == Decimal("21240.00")
     assert q["revision_number"] == 1
 
+    path = f"/api/quotations/{q_id}/report.pdf"
+    assert client.get(path).status_code in (401, 403)
+    pdf = client.get(path, headers=headers)
+    assert pdf.status_code == 200
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert pdf.headers["content-disposition"].endswith('.pdf"')
+    assert pdf.content.startswith(b"%PDF-") and pdf.content.rstrip().endswith(b"%%EOF")
+
     # 2. Approve quotation
     res_app = client.post(f"/api/quotations/{q_id}/status", json={"status": "Approved"}, headers=headers)
     assert res_app.status_code == 200
@@ -278,3 +286,44 @@ def test_concurrent_slot_allocation_prevents_double_booking(client):
         statuses = sorted([f1.result().status_code, f2.result().status_code])
 
     assert statuses == [201, 409]
+
+def test_quotation_report_limits_costs_contacts_and_images():
+    from app.sync.quotation_details import quotation_sections
+
+    data = {
+        "contact_number": "555-0100", "site_address": "Site A", "terms_conditions": "Pay on delivery",
+        "options": [{"title": "Basic"}, {"title": "Premium", "products": [{
+            "title": "Sign", "specification": "Red acrylic", "profit_amount": 50,
+            "material_items": [{"name": "Acrylic", "rate": 120, "secret": "hidden"}],
+            "images": {"day": "/uploads/front.png", "bad": "/uploads/../bad.png"},
+        }]}], "active_option_index": 1, "mockup_image": "/uploads/front.png",
+    }
+    public = str(quotation_sections(data, False))
+    assert "Premium (selected)" in public and "Red acrylic" in public and "Pay on delivery" in public
+    assert all(value not in public for value in ("555-0100", "Site A", "Profit", "Materials", "front.png"))
+    private = str(quotation_sections(data, True))
+    assert "555-0100" in private and "Profit amount" in private and "Materials" in private
+    assert private.count("front.png") == 1 and "bad.png" not in private and "hidden" not in private
+
+
+def test_option_preview_isolates_saved_costs_and_keeps_source_intact():
+    import pytest
+    from fastapi import HTTPException
+    from app.sync.quotation_details import option_view, quotation_sections
+
+    data = {"active_option_index": 1, "options": [
+        {"title": "Basic", "grand_total": 0, "products": [{"title": "Basic sign", "units": "LS"}]},
+        {"title": "Premium", "grand_total": 1200}],
+        "material_items": [{"name": "Premium sheet"}], "images": {"day": "/uploads/premium.png"},
+        "products": [{"title": "Premium sign"}], "specification": "Premium finish"}
+    saved, choices = option_view(data, None)
+    assert choices["saved_option_index"] == choices["option_index"] == 1
+    assert "Premium sheet" in str(quotation_sections(saved, True))
+    preview, choices = option_view(data, 0)
+    assert choices["option_index"] == 0 and choices["options"][0]["total"] == 0
+    sections = str(quotation_sections(preview, True))
+    assert "Basic sign" in sections and "Premium" not in sections and "premium.png" not in sections
+    assert data["active_option_index"] == 1 and len(data["options"]) == 2
+    with pytest.raises(HTTPException) as error:
+        option_view(data, 2)
+    assert error.value.status_code == 404
