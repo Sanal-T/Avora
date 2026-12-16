@@ -256,3 +256,15 @@
   [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
   [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.1.88:[1m5173[22m/[39m  [2mEthernet[22m
 [2m[32m  ➜[39m[22m[2m  press [22m[1mh + enter[22m[2m to show help[22m
+[2m3:29:25 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2mbackend/app/video_feedback.html[22m
+[2m3:29:53 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.wrangler/tmp/deploy-lt3q8P/d1b295eff0a01955e1c87be61be8824730ac6ada-video_feedback.html[22m
+[2m3:30:05 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.wrangler/tmp/deploy-lt3q8P/d1b295eff0a01955e1c87be61be8824730ac6ada-video_feedback.html[22m
+[2m3:36:17 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2mbackend/app/video_feedback.html[22m
+[2m3:36:29 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.wrangler/tmp/deploy-54rfrP/b06dcfb117eda9ea37a11fdec9f62f28fee78525-video_feedback.html[22m
+[2m3:36:39 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.wrangler/tmp/deploy-54rfrP/b06dcfb117eda9ea37a11fdec9f62f28fee78525-video_feedback.html[22m
+[2m3:43:57 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2mbackend/app/video_feedback.html[22m
+[2m3:43:57 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m3:44:11 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m3:44:51 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m3:44:56 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.wrangler/tmp/deploy-W61V0n/262dcc6b21ae78f9dd5ee2719697d83e20412b04-video_feedback.html[22m
+[2m3:45:07 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.wrangler/tmp/deploy-W61V0n/262dcc6b21ae78f9dd5ee2719697d83e20412b04-video_feedback.html[22m

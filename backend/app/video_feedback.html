@@ -7,6 +7,7 @@
   <style>
     * { box-sizing: border-box }
     body { margin: 0; background: #f7f5f0; color: #24211e; font: 1rem/1.45 system-ui, sans-serif }
+    #work-photo { display: block; width: 100%; max-height: 20rem; object-fit: contain; border-radius: 0.45rem }
     main { max-width: 34rem; margin: auto; padding: 2rem 1.25rem }
     h1 { margin: 0.35rem 0 }
     form { display: grid; gap: 1rem; margin-top: 1.5rem }
@@ -27,6 +28,7 @@
     <strong>AVORA</strong>
     <h1>Share video feedback</h1>
     <p>Tell us what went well and what we could improve. Aim for 30 seconds.</p>
+    <img id="work-photo" alt="Photo of the completed work" hidden>
     <form id="feedback">
       <label>Your name <input name="name" autocomplete="name" required maxlength="150"></label>
       <label>Division
@@ -35,7 +37,6 @@
           <option>Interior</option><option>Exterior</option><option>Signage</option>
         </select>
       </label>
-      <label>Job card number (optional) <input name="job_card" maxlength="100"></label>
       <input id="camera" type="file" accept="video/*" capture="user" hidden>
       <input id="library" type="file" accept="video/*" hidden>
       <div class="actions">
@@ -67,6 +68,19 @@
   </main>
   <script>
     const form = document.querySelector('#feedback')
+    const feedbackFields = new URLSearchParams(window.location.hash.slice(1))
+    const division = form.elements.namedItem('division')
+    const photoId = feedbackFields.get('photo')
+    if (photoId && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(photoId)) {
+      const photo = document.querySelector('#work-photo')
+      photo.addEventListener('load', () => { photo.hidden = false }, { once: true })
+      photo.src = '/api/feedback-photos/' + photoId
+    }
+    const requestedDivision = feedbackFields.get('division')?.trim().toLowerCase()
+    const matchingDivision = Array.from(division.options).find(option => option.value.toLowerCase() === requestedDivision)
+    if (matchingDivision) division.value = matchingDivision.value
+    const clientName = feedbackFields.get('name')
+    if (clientName) form.elements.namedItem('name').value = clientName.trim().slice(0, 150)
     const camera = document.querySelector('#camera')
     const library = document.querySelector('#library')
     const record = document.querySelector('#record')
