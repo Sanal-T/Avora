@@ -22,6 +22,8 @@ Create private environment files there with permissions `0600`. Use unique secre
 
 Use `postgres` as the database hostname inside Compose. Use separate PostgreSQL login roles for each owning app and separate reader and worker roles for AVORA's two sources. Give the reader SELECT on the tables used by AVORA. Give the worker the source SELECT access it needs and UPDATE on `sync_outbox_events` for acknowledgements. Keep the cluster administrator credentials out of all application files.
 
+For quotation reviews, set `QUOTATION_REVIEW_TOKEN` to the same private random secret (at least 32 characters) in `.env.avora` and `.env.quotation`. Set `QUOTATION_REVIEW_API_URL=http://quotation:7000` in `.env.avora`. Quotation System initializes migration `005_quotation_reviews.sql` when the review API first runs. Its database role must be able to create the review tables and trigger, or the migration must be applied by the owning database role before startup.
+
 1. Run `docker compose up -d postgres`. Create the three databases and roles, with each database owned by its app role. Keep PostgreSQL internal to Compose.
 2. Restore each custom archive into the matching database with `pg_restore --exit-on-error --single-transaction --no-owner --no-privileges --role=<app-role>`. Connect as the cluster administrator for the restore. Preserve the restored tables, sequences, triggers, outboxes and migration history. Apply source SQL migrations only when missing.
 3. Copy the backed-up server uploads to `data/avora`, `data/scheduler` and `data/quotation`. On the restored AVORA database, update any Windows absolute paths in the attachment table to the matching files under `/app/uploads`, and verify the files exist. Start with an empty `data/scheduler-whatsapp` for staging.

@@ -1021,6 +1021,8 @@ export interface Quotation {
   sent_date?: string | null
   sections?: { title: string; rows: Record<string, string>[] }[]
   is_read_only?: boolean
+  source_quote_id?: string | null
+  source_row_revision?: string | null
   id: string
   quotation_number: string
   revision_number: number
@@ -1241,6 +1243,36 @@ export const notificationsApi = {
       method: 'PATCH',
     })
   },
+}
+
+export interface QuotationReviewMessage {
+  id: string
+  author_name: string
+  author_system: 'avora' | 'quotation'
+  kind: 'comment' | 'revision' | 'resubmitted'
+  body: string
+  option_label: string | null
+  state: 'required' | 'submitted' | 'approved' | null
+  created_at: string
+}
+
+export interface QuotationReviewNotification {
+  id: string
+  is_read: boolean
+  quote_number: string
+  avora_quote_id: string | null
+  kind: QuotationReviewMessage['kind']
+  author_name: string
+  body: string
+  created_at: string
+}
+
+export const quotationReviewApi = {
+  list: (id: string) => apiFetch<QuotationReviewMessage[]>(`/api/quotation-reviews/quotes/${id}`),
+  post: (id: string, data: { message_id: string; kind: 'comment' | 'revision'; body: string; option_index: number | null; row_revision?: string | null }) =>
+    apiFetch<QuotationReviewMessage[]>(`/api/quotation-reviews/quotes/${id}`, { method: 'POST', body: JSON.stringify(data) }),
+  notifications: () => apiFetch<QuotationReviewNotification[]>('/api/quotation-reviews/notifications'),
+  markRead: (id: string) => apiFetch(`/api/quotation-reviews/notifications/${id}`, { method: 'PATCH' }),
 }
 
 

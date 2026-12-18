@@ -133,3 +133,53 @@ AggregateError [ECONNREFUSED]:
       at async TransformPluginContext.transform (file:///D:/AVORA/node_modules/vite/dist/node/chunks/node.js:26624:4)
       at async EnvironmentPluginContainer.transform (file:///D:/AVORA/node_modules/vite/dist/node/chunks/node.js:8636:14)
       at async loadAndTransform (file:///D:/AVORA/node_modules/vite/dist/node/chunks/node.js:20112:26)
+ 
+[Supervisor Loop] Avora frontend crashed or exited. Restarting in 5 seconds... 
+[2m12:50:33 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard/attention-dates?department=quotations[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)
+[2m12:50:33 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard/registers/enquiries?date_from=2026-12-01&date_to=2026-12-18&page=1[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)
+[2m12:50:33 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard/quotations/summary?date_from=2026-12-01&date_to=2026-12-18[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)
+[2m12:50:33 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/quotations?page=1&page_size=10&date_from=2026-12-01&date_to=2026-12-18&compact=true[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)
+[2m12:50:35 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/quotation-reviews/notifications[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)
+[2m12:50:36 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/notifications[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)
+[2m12:50:36 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/quotation-reviews/notifications[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)
+[2m12:50:36 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard/quotations/summary?date_from=2026-12-01&date_to=2026-12-18[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)
+[2m12:50:36 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard/overview?date_from=2026-12-01&date_to=2026-12-18[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)
+[2m12:50:36 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard/attention-dates?department=quotations[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)
+[2m12:50:36 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/dashboard/registers/enquiries?date_from=2026-12-01&date_to=2026-12-18&page=1[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)
+[2m12:50:36 PM[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/quotations?page=1&page_size=10&date_from=2026-12-01&date_to=2026-12-18&compact=true[39m
+AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1193:18)
+    at afterConnectMultiple (node:net:1783:7)

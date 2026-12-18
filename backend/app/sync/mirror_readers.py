@@ -518,6 +518,8 @@ def list_sync_quotations_as_read(
                 status=mapped,
                 is_read_only=True,
                 source_system=r.source_system,
+                source_quote_id=r.quote_id if quotation_id is not None else None,
+                source_row_revision=str(details['row_revision']) if details and details.get('row_revision') else None,
                 subtotal=rounded,
                 discount_rate=Decimal("0.00"),
                 discount_amount=Decimal("0.00"),

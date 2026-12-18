@@ -146,6 +146,8 @@ class QuotationRead(BaseModel):
     status: str
     is_read_only: bool = False
     source_system: str | None = None
+    source_quote_id: str | None = None
+    source_row_revision: str | None = None
     subtotal: Decimal
     discount_rate: Decimal
     discount_amount: Decimal

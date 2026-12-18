@@ -268,3 +268,53 @@
 [2m3:44:51 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
 [2m3:44:56 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.wrangler/tmp/deploy-W61V0n/262dcc6b21ae78f9dd5ee2719697d83e20412b04-video_feedback.html[22m
 [2m3:45:07 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2m.wrangler/tmp/deploy-W61V0n/262dcc6b21ae78f9dd5ee2719697d83e20412b04-video_feedback.html[22m
+
+> avora-erp-dashboard@0.1.0 dev
+> vite
+
+
+  [32m[1mVITE[22m v8.3.8[39m  [2mready in [0m[1m857[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.1.88:[1m5173[22m/[39m  [2mEthernet[22m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh + enter[22m[2m to show help[22m
+[2m12:44:52 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m12:44:52 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m12:45:27 PM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+
+> avora-erp-dashboard@0.1.0 dev
+> vite
+
+
+  [32m[1mVITE[22m v8.3.8[39m  [2mready in [0m[1m836[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.1.88:[1m5173[22m/[39m  [2mEthernet[22m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh + enter[22m[2m to show help[22m
+[2m9:34:03 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m9:34:47 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m9:34:47 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m10:01:46 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+
+> avora-erp-dashboard@0.1.0 dev
+> vite
+
+
+  [32m[1mVITE[22m v8.3.8[39m  [2mready in [0m[1m442[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5173[22m/[39m
+  [32m➜[39m  [1mNetwork[22m: [36mhttp://192.168.1.88:[1m5173[22m/[39m  [2mEthernet[22m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh + enter[22m[2m to show help[22m
+[2m11:05:50 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m11:05:50 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m11:05:51 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m11:05:51 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m11:05:51 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m11:06:37 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/pages/departments/production/WorkOrderFormModal.tsx, /src/pages/departments/designs/DesignFormModal.tsx, /src/pages/dashboard/InProgressPage.tsx, /src/pages/departments/enquiries/EnquiryFormModal.tsx, /src/App.tsx, /src/pages/departments/DepartmentDashboardPage.tsx, /src/pages/dashboard/UrgentAttentionModal.tsx, /src/components/layout/Topbar.tsx, /src/pages/departments/production/AllocateSlotModal.tsx, /src/components/layout/NotificationsDropdown.tsx and 1 more[22m
+[2m11:06:38 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/pages/departments/quotations/QuotationDetailPage.tsx[22m
+[2m11:07:37 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/pages/departments/production/WorkOrderFormModal.tsx, /src/pages/departments/designs/DesignFormModal.tsx, /src/pages/dashboard/InProgressPage.tsx, /src/pages/departments/enquiries/EnquiryFormModal.tsx, /src/App.tsx, /src/pages/departments/DepartmentDashboardPage.tsx, /src/pages/dashboard/UrgentAttentionModal.tsx, /src/components/layout/Topbar.tsx, /src/pages/departments/production/AllocateSlotModal.tsx, /src/components/layout/NotificationsDropdown.tsx and 2 more[22m
+[2m11:07:37 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/pages/departments/quotations/QuotationReviewPanel.tsx[22m
+[2m11:07:37 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/layout/NotificationsDropdown.tsx[22m
+[2m11:09:45 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/pages/departments/quotations/QuotationDetailPage.tsx[22m
+[2m11:13:04 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m11:15:45 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/layout/NotificationsDropdown.tsx[22m
