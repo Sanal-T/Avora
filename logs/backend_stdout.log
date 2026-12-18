@@ -1664,3 +1664,4 @@ INFO:     127.0.0.1:53124 - "GET /api/dashboard/designs/summary?date_from=2026-1
 INFO:     127.0.0.1:53945 - "GET /api/designs?page=1&page_size=10&date_from=2026-12-01&date_to=2026-12-18&compact=true HTTP/1.1" 200 OK
 INFO:     127.0.0.1:53944 - "GET /api/dashboard/attention-dates?department=designs HTTP/1.1" 200 OK
 INFO:     127.0.0.1:54979 - "GET /api/quotation-reviews/notifications HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54724 - "GET /api/quotation-reviews/notifications HTTP/1.1" 200 OK
