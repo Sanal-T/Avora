@@ -20,8 +20,10 @@ build/
 .env.*
 !.env.example
 
-# Uploads
+# Uploads and logs
 uploads/
+logs/
+*.log
 
 # Editors and operating systems
 .vscode/
