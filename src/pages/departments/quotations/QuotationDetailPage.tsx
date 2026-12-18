@@ -11,6 +11,7 @@ import {
 import { PageContainer } from '../../../components/shared/PageHeader'
 import { Button } from '../../../components/ui/Button'
 import { QuotationReport } from './QuotationReport'
+import { QuotationReviewPanel } from './QuotationReviewPanel'
 import { apiFetch, quotationApi, type Quotation } from '../../../lib/api'
 import { toast } from '../../../lib/toast'
 
@@ -219,6 +220,8 @@ export function QuotationDetailPage() {
           </p>
         </section>
       )}
+      {quotation.is_read_only && quotation.source_quote_id && <QuotationReviewPanel key={quotation.id} quotation={quotation}
+        onRevision={() => { void apiFetch<Quotation>(`/api/quotations/${quotation.id}${quotation.option_index == null ? '' : `?option_index=${quotation.option_index}`}`).then(next => setQuotation(current => current?.id === next.id ? next : current)).catch(() => toast.error('Reload quotation', 'Revision was sent. Reload to see the updated status.')) }} />}
       <article className="space-y-5" aria-busy={switching}>
         <QuotationReport quote={quotation} />
       </article>

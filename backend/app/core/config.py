@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     google_feedback_credentials_file: Path | None = None
     video_feedback_inbox_url: str | None = None
     video_feedback_sync_token: SecretStr | None = None
+    quotation_review_api_url: str = "http://127.0.0.1:7500"
+    quotation_review_token: SecretStr | None = None
 
     model_config = SettingsConfigDict(env_file=_env_files, extra="ignore")
 

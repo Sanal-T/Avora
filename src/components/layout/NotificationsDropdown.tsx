@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { Bell, CheckCheck, ExternalLink } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { notificationsApi, type AppNotification } from '../../lib/api'
+import { notificationsApi, quotationReviewApi, type AppNotification } from '../../lib/api'
 import { cn } from '../../lib/cn'
 
 function formatTimeAgo(dateString: string): string {
@@ -18,29 +18,47 @@ function formatTimeAgo(dateString: string): string {
 
 export function NotificationsDropdown() {
   const [open, setOpen] = useState(false)
-  const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [generalNotifications, setGeneralNotifications] = useState<AppNotification[]>([])
+  const [reviewNotifications, setReviewNotifications] = useState<AppNotification[]>([])
   const wrapperRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
-
+  const notifications = [...generalNotifications, ...reviewNotifications].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
   const unreadCount = notifications.filter((n) => !n.is_read).length
 
   const hasFetchedRef = useRef(false)
-
   useEffect(() => {
     if (!open && hasFetchedRef.current) return
     hasFetchedRef.current = true
     let isMounted = true
     const loadNotifications = async () => {
       try {
-        const res = await notificationsApi.listNotifications()
-        if (isMounted) setNotifications(res.items || [])
+        const response = await notificationsApi.listNotifications()
+        if (isMounted) setGeneralNotifications(response.items || [])
       } catch {
-        if (isMounted) setNotifications([])
+        if (isMounted) setGeneralNotifications([])
       }
     }
-    loadNotifications()
+    void loadNotifications()
+    return () => { isMounted = false }
+  }, [open])
+
+  useEffect(() => {
+    let isMounted = true
+    const loadReviews = async () => {
+      try {
+        const reviews = await quotationReviewApi.notifications()
+        if (isMounted) setReviewNotifications(reviews.map(n => ({
+          id: `review-${n.id}`, recipient_id: '', category: 'quotation_review', is_read: n.is_read, created_at: n.created_at,
+          title: `${n.kind === 'resubmitted' ? 'Quotation resubmitted' : n.kind === 'revision' ? 'Revision requested' : 'Quotation comment'} · ${n.quote_number}`,
+          message: `${n.author_name}: ${n.body}`, link: n.avora_quote_id ? `/quotations/${n.avora_quote_id}` : null,
+        })))
+      } catch { /* Keep previously loaded review notifications during outages. */ }
+    }
+    void loadReviews()
+    const interval = window.setInterval(loadReviews, 15000)
     return () => {
       isMounted = false
+      window.clearInterval(interval)
     }
   }, [open])
 
@@ -63,24 +81,21 @@ export function NotificationsDropdown() {
   }, [open])
 
   const markAllAsRead = async () => {
-    try {
-      await notificationsApi.markAllRead()
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })))
-    } catch {
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })))
-    }
+    const [general, review] = await Promise.allSettled([notificationsApi.markAllRead(), quotationReviewApi.markRead('all')])
+    if (general.status === 'fulfilled') setGeneralNotifications(prev => prev.map(n => ({ ...n, is_read: true })))
+    if (review.status === 'fulfilled') setReviewNotifications(prev => prev.map(n => ({ ...n, is_read: true })))
   }
 
   const handleNotificationClick = async (item: AppNotification) => {
     if (!item.is_read) {
       try {
-        await notificationsApi.markRead(item.id)
+        if (item.category === 'quotation_review') await quotationReviewApi.markRead(item.id.slice(7))
+        else await notificationsApi.markRead(item.id)
+        const setItems = item.category === 'quotation_review' ? setReviewNotifications : setGeneralNotifications
+        setItems((prev) => prev.map((n) => n.id === item.id ? { ...n, is_read: true } : n))
       } catch {
         // ignore
       }
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === item.id ? { ...n, is_read: true } : n)),
-      )
     }
     setOpen(false)
     if (item.link) {

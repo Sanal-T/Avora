@@ -65,7 +65,7 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
             category_ref_no, specification, work_description, terms_conditions, approval_notes,
             approved_by, material_items, material_total, expenses, expenses_total, frame_items,
             frame_total, subtotal, profit_percent, profit_amount, pre_tax_total, is_locked,
-            locked_at, locked_by, lock_reason, images, frame_images, mockup_image"""
+            locked_at, locked_by, lock_reason, images, frame_images, mockup_image, xmin::text AS row_revision"""
     if source_status:
         filters.append("lower(trim(status)) = :source_status")
         params["source_status"] = source_status
