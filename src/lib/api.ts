@@ -1421,6 +1421,8 @@ export type SchedulerLedger = 'work-confirmed' | 'purchases' | 'billing'
 
 export interface SchedulerLedgerEntry {
   id: number
+  purchase_destination?: string | null
+  site_name?: string | null
   document_index?: number | null
   reference: string | null
   document_number: string | null

@@ -177,3 +177,19 @@ def test_scheduler_ledger_filters_record_dates(client, monkeypatch):
         assert response.status_code == 200
         assert [row["id"] for row in response.json()] == [1, 2]
         assert len(client.get(path, headers=headers).json()) == 5
+
+
+def test_purchase_destinations(client, monkeypatch):
+    from app.api.routes import accounts
+
+    base = dict(reference=None, document_number=None, party_name="Vendor", description=None,
+                amount=None, paid=None, balance=None, status=None, record_date=None, due_date=None)
+    monkeypatch.setattr(accounts, "read_scheduler_accounts", lambda ledger: [
+        dict(base, id=1, purchase_destination="Site", site_name="North Wing"),
+        dict(base, id=2, purchase_destination="Store"),
+        dict(base, id=3),
+    ])
+    response = client.get("/api/accounts/scheduler/purchases", headers=_auth_headers(client))
+    assert response.status_code == 200
+    assert [(r["purchase_destination"], r["site_name"]) for r in response.json()] == [
+        ("Site", "North Wing"), ("Store", None), (None, None)]
