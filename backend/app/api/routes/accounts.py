@@ -1,6 +1,7 @@
 import uuid
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
+from fastapi.responses import Response
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -17,7 +18,7 @@ from app.schemas.accounts import (
     SchedulerLedger,
     SchedulerLedgerEntry,
 )
-from app.services import accounts_service
+from app.services import accounts_service, purchase_reports
 from app.sync.mapper import parse_date
 from app.sync.source_readers import read_scheduler_accounts
 
@@ -90,6 +91,34 @@ def list_scheduler_accounts(
         if record_date and (not date_from or record_date >= date_from) and (not date_to or record_date <= date_to):
             selected.append(row)
     return selected
+
+
+@router.get("/purchases/report/{format}")
+def download_purchase_report(
+    format: Literal["pdf", "xlsx"],
+    current_user: Annotated[User, Depends(require_roles(FINANCE_VIEW_ROLES))],
+    destination: Literal["All", "Site", "Store", "Unassigned"] = "All",
+    site: str | None = None,
+    search: str = "",
+    date_from: date | None = None,
+    date_to: date | None = None,
+):
+    rows = list_scheduler_accounts("purchases", current_user, date_from, date_to)
+    rows = [r for r in rows if purchase_reports.matches(r, destination, site, search.strip().lower())]
+    if not rows:
+        raise HTTPException(404, "No purchases match these filters.")
+    period = "All time"
+    if date_from or date_to:
+        period = str(date_from) if date_from == date_to else f"{date_from or 'Start'} to {date_to or 'Today'}"
+    scope = "All destinations" if destination == "All" else destination
+    if site is not None:
+        scope += " / " + (site or "Unnamed site")
+    subtitle = f"{period}   |   {scope}" + (f"   |   Search: {search.strip()}" if search.strip() else "")
+    pdf = format == "pdf"
+    body = (purchase_reports.pdf_report if pdf else purchase_reports.excel_report)(rows, subtitle)
+    return Response(body, media_type="application/pdf" if pdf else purchase_reports.XLSX,
+                    headers={"Cache-Control": "private, no-store",
+                             "Content-Disposition": f'attachment; filename="Avora-purchases-{period}.{format}"'})
 
 
 @router.get("/{record_id}", response_model=AccountsRecordRead)

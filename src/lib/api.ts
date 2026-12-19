@@ -102,7 +102,7 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
 
     const contentType = response.headers.get('content-type') || ''
     const isJson = contentType.includes('application/json')
-    const data = response.ok && contentType.includes('application/pdf')
+    const data = response.ok && (contentType.includes('application/pdf') || contentType.includes('spreadsheetml.sheet'))
       ? await response.blob()
       : isJson ? await response.json() : await response.text()
 
@@ -1421,6 +1421,8 @@ export type SchedulerLedger = 'work-confirmed' | 'purchases' | 'billing'
 
 export interface SchedulerLedgerEntry {
   id: number
+  purchase_destination?: string | null
+  site_name?: string | null
   document_index?: number | null
   reference: string | null
   document_number: string | null

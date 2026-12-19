@@ -116,6 +116,8 @@ SchedulerLedger = Literal["work-confirmed", "purchases", "billing"]
 
 class SchedulerLedgerEntry(BaseModel):
     id: int
+    purchase_destination: str | None = None
+    site_name: str | None = None
     document_index: int | None = None
     reference: str | None
     document_number: str | None

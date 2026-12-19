@@ -17,10 +17,9 @@ const STATUS_LABELS: Record<string, string> = {
   paid: 'Paid',
 }
 
-export function SchedulerLedgerTable({ ledger, refresh, items, error, initialSearch = '' }: {
-  ledger: SchedulerLedger; refresh: number; items: SchedulerLedgerEntry[] | null; error: string; initialSearch?: string
+export function SchedulerLedgerTable({ ledger, refresh, items, error, search, setSearch }: {
+  ledger: SchedulerLedger; refresh: number; items: SchedulerLedgerEntry[] | null; error: string; search: string; setSearch: (value: string) => void
 }) {
-  const [search, setSearch] = useState(initialSearch)
   const [dueDates, setDueDates] = useState<Record<string, ApiActionItem>>({})
   const [savingKey, setSavingKey] = useState<string | null>(null)
   const isPurchases = ledger === 'purchases'
@@ -62,7 +61,9 @@ export function SchedulerLedgerTable({ ledger, refresh, items, error, initialSea
   }
 
   const term = search.trim().toLowerCase()
-  const rows = (items || []).filter((row) => !term || [row.reference, row.document_number, row.party_name, row.description, row.status]
+  const rows = isPurchases ? items ?? [] : (items || []).filter((row) => !term || [
+    row.reference, row.document_number, row.party_name, row.description, row.status, row.purchase_destination, row.site_name,
+  ]
     .some((value) => value?.toLowerCase().includes(term)))
   const schedulerOrigin = import.meta.env.VITE_SCHEDULER_URL || `http://${window.location.hostname}:5050`
 
@@ -75,8 +76,8 @@ export function SchedulerLedgerTable({ ledger, refresh, items, error, initialSea
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={isPurchases ? 'Search vendor, purchase or invoice' : isBilling ? 'Search customer, project or document' : 'Search customer, project or quote'}
-          className="w-full max-w-sm rounded-md border bg-background px-3 py-2 text-sm"
+          placeholder={isPurchases ? 'Search vendor, purchase, invoice, site or store' : isBilling ? 'Search customer, project or document' : 'Search customer, project or quote'}
+          className="min-h-11 w-full max-w-sm rounded-md border bg-background px-3 py-2 text-sm"
         />
       </div>
       {error ? (
@@ -92,6 +93,10 @@ export function SchedulerLedgerTable({ ledger, refresh, items, error, initialSea
               <tr>
                 <th className="px-4 py-3">{isPurchases ? 'Purchase' : 'Job card'}</th>
                 <th className="px-4 py-3">{isPurchases ? 'Vendor / Item' : 'Customer / Project'}</th>
+                {isPurchases && <>
+                  <th className="whitespace-nowrap px-4 py-3">Site / Store</th>
+                  <th className="whitespace-nowrap px-4 py-3">Site Name</th>
+                </>}
                 <th className="px-4 py-3">{isPurchases ? 'Vendor invoice' : isBilling ? 'Document number' : 'Quotation'}</th>
                 <th className="px-4 py-3">{isPurchases || isBilling ? 'Bill date' : 'Job card date'}</th>
                 {(isPurchases || isWorkConfirmed) && <th className="px-4 py-3">Due date</th>}
@@ -118,6 +123,10 @@ export function SchedulerLedgerTable({ ledger, refresh, items, error, initialSea
                     <p className="font-medium">{row.party_name}</p>
                     {row.description && <p className="text-xs text-muted-foreground">{row.description}</p>}
                   </td>
+                  {isPurchases && <>
+                    <td className="px-4 py-3">{row.purchase_destination || '—'}</td>
+                    <td className="max-w-56 break-words px-4 py-3">{row.site_name || '—'}</td>
+                  </>}
                   <td className="px-4 py-3">{row.document_number || '—'}</td>
                   <td className="whitespace-nowrap px-4 py-3">{row.record_date || '—'}</td>
                   {isPurchases && <td className="whitespace-nowrap px-4 py-3">{row.due_date || '—'}</td>}
