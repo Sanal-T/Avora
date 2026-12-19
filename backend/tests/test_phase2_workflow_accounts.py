@@ -193,3 +193,41 @@ def test_purchase_destinations(client, monkeypatch):
     assert response.status_code == 200
     assert [(r["purchase_destination"], r["site_name"]) for r in response.json()] == [
         ("Site", "North Wing"), ("Store", None), (None, None)]
+
+
+def test_purchase_downloads_follow_destination_site_and_bill_date(client, monkeypatch):
+    from decimal import Decimal
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from app.api.routes import accounts
+
+    purchases = [
+        dict(id=i, reference=f"P-{i}", document_number=None, party_name="=1+1", description="Panels",
+             amount=Decimal("150.25"), paid=Decimal("50"), balance=Decimal("100.25"), status="partial",
+             purchase_destination=kind, site_name=name, record_date=day, due_date=None)
+        for i, (kind, name, day) in enumerate([
+            ("Site", "North Hall", "2026-12-07"), ("Site", " NORTH   Hall ", "2026-12-13"),
+            ("Site", "South", "2026-12-07"), ("Store", None, "2026-12-07"),
+            (None, None, None), ("Site", "North Hall", "2026-12-14")])]
+    monkeypatch.setattr(accounts, "read_scheduler_accounts", lambda ledger: purchases)
+    endpoint = "/api/accounts/purchases/report/"
+    assert client.get(endpoint + "pdf").status_code in (401, 403)
+    headers = _auth_headers(client)
+    params = dict(destination="Site", site="north hall", date_from="2026-12-07", date_to="2026-12-13")
+    pdf = client.get(endpoint + "pdf", params=params, headers=headers)
+    assert pdf.content.startswith(b"%PDF-") and pdf.headers["cache-control"] == "private, no-store"
+
+    def workbook(query):
+        res = client.get(endpoint + "xlsx", params=query, headers=headers)
+        assert res.status_code == 200
+        return load_workbook(BytesIO(res.content))
+
+    book = workbook(params)
+    assert book.sheetnames == ["Summary", "Purchases"]
+    assert list(book["Summary"].values)[4] == ("Site", "North Hall", 2, 300.5, 100, 200.5)
+    assert book["Purchases"]["C5"].data_type == "s"
+    assert book["Purchases"]["K7"].value == "=SUBTOTAL(109,K5:K6)"
+    assert workbook({"destination": "Store"})["Purchases"]["A5"].value == "P-3"
+    assert workbook({"destination": "Unassigned"})["Purchases"]["A5"].value == "P-4"
+    assert workbook({"search": "south"})["Purchases"]["A5"].value == "P-2"
+    assert client.get(endpoint + "pdf", params={"site": "missing"}, headers=headers).status_code == 404

@@ -17,10 +17,9 @@ const STATUS_LABELS: Record<string, string> = {
   paid: 'Paid',
 }
 
-export function SchedulerLedgerTable({ ledger, refresh, items, error, initialSearch = '' }: {
-  ledger: SchedulerLedger; refresh: number; items: SchedulerLedgerEntry[] | null; error: string; initialSearch?: string
+export function SchedulerLedgerTable({ ledger, refresh, items, error, search, setSearch }: {
+  ledger: SchedulerLedger; refresh: number; items: SchedulerLedgerEntry[] | null; error: string; search: string; setSearch: (value: string) => void
 }) {
-  const [search, setSearch] = useState(initialSearch)
   const [dueDates, setDueDates] = useState<Record<string, ApiActionItem>>({})
   const [savingKey, setSavingKey] = useState<string | null>(null)
   const isPurchases = ledger === 'purchases'
@@ -62,7 +61,7 @@ export function SchedulerLedgerTable({ ledger, refresh, items, error, initialSea
   }
 
   const term = search.trim().toLowerCase()
-  const rows = (items || []).filter((row) => !term || [
+  const rows = isPurchases ? items ?? [] : (items || []).filter((row) => !term || [
     row.reference, row.document_number, row.party_name, row.description, row.status, row.purchase_destination, row.site_name,
   ]
     .some((value) => value?.toLowerCase().includes(term)))
@@ -78,7 +77,7 @@ export function SchedulerLedgerTable({ ledger, refresh, items, error, initialSea
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={isPurchases ? 'Search vendor, purchase, invoice, site or store' : isBilling ? 'Search customer, project or document' : 'Search customer, project or quote'}
-          className="w-full max-w-sm rounded-md border bg-background px-3 py-2 text-sm"
+          className="min-h-11 w-full max-w-sm rounded-md border bg-background px-3 py-2 text-sm"
         />
       </div>
       {error ? (

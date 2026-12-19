@@ -5,6 +5,7 @@ import { PageContainer, PageHeader } from '../../../components/shared/PageHeader
 import { Button } from '../../../components/ui/Button'
 import type { RangeKey } from '../../../data/dashboard'
 import { rangeDates } from '../../../lib/dates'
+import { initialFilter, purchaseDates, PurchaseControls, selectPurchases } from './PurchaseControls'
 import { SchedulerLedgerTable } from './SchedulerLedgerTable'
 import { accountsApi, type SchedulerLedgerEntry } from '../../../lib/api'
 
@@ -30,16 +31,25 @@ function useLedger(ledger: 'purchases' | 'work-confirmed', refresh: number, date
 }
 
 export function AccountsListPage({ rangeId }: { rangeId: RangeKey }) {
+  const [params] = useSearchParams()
+  return <AccountsLedger key={rangeId + params.toString()} rangeId={rangeId} />
+}
+
+function AccountsLedger({ rangeId }: { rangeId: RangeKey }) {
   const { dateFrom, dateTo } = rangeDates(rangeId)
   const [searchParams] = useSearchParams()
   const view = searchParams.get('ledger') === 'work-confirmed' ? 'work-confirmed' : 'purchases'
   const initialSearch = searchParams.get('search') || ''
   const [schedulerRefresh, setSchedulerRefresh] = useState(0)
 
-  const purchases = useLedger('purchases', schedulerRefresh, dateFrom, dateTo)
+  const [filter, setFilter] = useState(initialFilter)
+  const [search, setSearch] = useState(initialSearch)
+  const dates = purchaseDates(filter, { dateFrom, dateTo })
+  const purchases = useLedger('purchases', schedulerRefresh, dates.dateFrom, dates.dateTo)
+  const selection = selectPurchases(purchases.items ?? [], filter, view === 'purchases' ? search : '')
   const confirmed = useLedger('work-confirmed', schedulerRefresh, dateFrom, dateTo)
   const cards = [
-    { ledger: 'purchases', title: 'Purchases', label: 'Pending payables', ...purchases },
+    { ledger: 'purchases', title: 'Purchases', label: 'Pending payables', ...purchases, items: purchases.items ? selection.rows : null },
     { ledger: 'work-confirmed', title: 'Work Confirmed', label: 'Pending receivables', ...confirmed },
   ] as const
   const active = view === 'purchases' ? cards[0] : cards[1]
@@ -83,13 +93,15 @@ export function AccountsListPage({ rangeId }: { rangeId: RangeKey }) {
         ))}
       </nav>
       <h2 className="mb-4 font-semibold">{active.title}</h2>
+      {view === 'purchases' && <PurchaseControls filter={filter} change={setFilter} dates={dates}
+        selection={selection} search={search} ready={!!purchases.items} />}
       <SchedulerLedgerTable
         key={view + ':' + initialSearch}
         ledger={view}
         items={active.items}
         error={active.error}
         refresh={schedulerRefresh}
-        initialSearch={initialSearch}
+        search={search} setSearch={setSearch}
       />
     </PageContainer>
   )
