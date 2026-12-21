@@ -24,9 +24,9 @@ export interface UserSession {
 }
 
 const DEFAULT_ADMIN_USER: UserSession = {
-  name: 'Shiva Kumar',
+  name: 'Sanal T',
   role: 'Administrator',
-  initials: 'SK',
+  initials: 'ST',
   permissions: [
     'dashboard',
     'enquiries',
