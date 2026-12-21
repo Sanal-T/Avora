@@ -102,11 +102,13 @@ def download_purchase_report(
     search: str = "",
     date_from: date | None = None,
     date_to: date | None = None,
+    sort: Literal["date-desc", "date-asc", "site-asc", "site-desc", "supplier-asc", "supplier-desc"] = "date-desc",
 ):
     rows = list_scheduler_accounts("purchases", current_user, date_from, date_to)
     rows = [r for r in rows if purchase_reports.matches(r, destination, site, search.strip().lower())]
     if not rows:
         raise HTTPException(404, "No purchases match these filters.")
+    rows = purchase_reports.sort_purchases(rows, sort)
     period = "All time"
     if date_from or date_to:
         period = str(date_from) if date_from == date_to else f"{date_from or 'Start'} to {date_to or 'Today'}"
