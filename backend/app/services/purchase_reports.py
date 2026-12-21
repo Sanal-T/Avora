@@ -31,6 +31,19 @@ def matches(row, target, name, search):
         "reference", "document_number", "party_name", "description", "status", "purchase_destination", "site_name"))
 
 
+def sort_purchases(rows, sort):
+    field, direction = sort.split("-")
+    key = {
+        "date": lambda row: row["record_date"] or "",
+        "site": lambda row: site(row).lower(),
+        "supplier": lambda row: (row["party_name"] or "").strip().lower(),
+    }[field]
+    # Ties retain newest bills first, and empty values stay last in either direction.
+    ordered = sorted(rows, key=lambda row: (row["record_date"] or "", row["id"]), reverse=True)
+    populated = sorted((row for row in ordered if key(row)), key=key, reverse=direction == "desc")
+    return populated + [row for row in ordered if not key(row)]
+
+
 def totals(rows):
     return [sum((Decimal(str(row[key] or 0)) for row in rows), Decimal(0))
             for key in ("amount", "paid", "balance")]
@@ -38,7 +51,7 @@ def totals(rows):
 
 def summary(rows):
     groups = {}
-    for row in rows:
+    for row in sort_purchases(rows, "date-desc"):
         key = (destination(row), site(row).lower())
         groups.setdefault(key, []).append(row)
     return [[kind, site(group[0]) or ("Unnamed site" if kind == "Site" else ""), len(group), *totals(group)]

@@ -224,7 +224,10 @@ def test_purchase_downloads_follow_destination_site_and_bill_date(client, monkey
 
     book = workbook(params)
     assert book.sheetnames == ["Summary", "Purchases"]
-    assert list(book["Summary"].values)[4] == ("Site", "North Hall", 2, 300.5, 100, 200.5)
+    assert list(book["Summary"].values)[4] == ("Site", "NORTH Hall", 2, 300.5, 100, 200.5)
+    assert book["Purchases"]["A5"].value == "P-1"
+    assert workbook({**params, "sort": "date-asc"})["Purchases"]["A5"].value == "P-0"
+    assert workbook({"sort": "site-desc"})["Purchases"]["A5"].value == "P-2"
     assert book["Purchases"]["C5"].data_type == "s"
     assert book["Purchases"]["K7"].value == "=SUBTOTAL(109,K5:K6)"
     assert workbook({"destination": "Store"})["Purchases"]["A5"].value == "P-3"

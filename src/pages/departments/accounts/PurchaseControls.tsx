@@ -8,8 +8,17 @@ import { Card } from '../../../components/ui/Card'
 const destinations = { All: Layers, Site: Building2, Store, Unassigned: CircleHelp }
 type Destination = keyof typeof destinations
 type Period = 'Dashboard' | 'Daily' | 'Weekly' | 'Monthly'
+const purchaseSortOptions = {
+  'date-desc': 'Date · Newest first',
+  'date-asc': 'Date · Oldest first',
+  'site-asc': 'Site · A–Z',
+  'site-desc': 'Site · Z–A',
+  'supplier-asc': 'Supplier · A–Z',
+  'supplier-desc': 'Supplier · Z–A',
+}
+type PurchaseSort = keyof typeof purchaseSortOptions
 export const initialFilter = { destination: 'All' as Destination, site: null as string | null, period: 'Dashboard' as Period,
-  day: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date()) }
+  day: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date()), sort: 'date-desc' as PurchaseSort }
 type Filter = typeof initialFilter
 type Dates = { dateFrom?: string; dateTo?: string }
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
@@ -38,6 +47,12 @@ function destination(row: Row) {
   return row.purchase_destination?.trim().toLowerCase() || 'unassigned'
 }
 
+function compareValues(a: string, b: string, descending: boolean) {
+  if (!a || !b) return a ? -1 : b ? 1 : 0
+  const result = a < b ? -1 : a > b ? 1 : 0
+  return descending ? -result : result
+}
+
 export function selectPurchases(items: Row[], filter: Filter, search: string) {
   const term = search.trim().toLowerCase()
   const scoped = items.filter(row =>
@@ -57,7 +72,14 @@ export function selectPurchases(items: Row[], filter: Filter, search: string) {
     }
   }
   const rows = filter.site == null ? scoped : scoped.filter(row => siteName(row).toLowerCase() === filter.site)
-  return { rows, sites: [...sites.entries()].sort((a, b) => b[1].balance - a[1].balance) }
+  const sort = filter.sort
+  const value = (row: Row) => sort.startsWith('site') ? siteName(row).toLowerCase()
+    : sort.startsWith('supplier') ? (row.party_name || '').trim().toLowerCase() : row.record_date || ''
+  const descending = sort.endsWith('desc')
+  rows.sort((a, b) => compareValues(value(a), value(b), descending)
+    || compareValues(a.record_date || '', b.record_date || '', true) || b.id - a.id)
+  return { rows, sites: [...sites.entries()].sort((a, b) => sort.startsWith('site')
+    ? compareValues(a[0], b[0], descending) : b[1].balance - a[1].balance) }
 }
 
 export function PurchaseControls({ filter, change, dates, selection, search, ready }: {
@@ -75,7 +97,7 @@ export function PurchaseControls({ filter, change, dates, selection, search, rea
     setBusy(format)
     setError('')
     try {
-      const query = new URLSearchParams({ destination: filter.destination, search })
+      const query = new URLSearchParams({ destination: filter.destination, search, sort: filter.sort })
       if (filter.site != null) query.set('site', sites.find(([key]) => key === filter.site)?.[1].name ?? '')
       if (dates.dateFrom) query.set('date_from', dates.dateFrom)
       if (dates.dateTo) query.set('date_to', dates.dateTo)
@@ -125,7 +147,16 @@ export function PurchaseControls({ filter, change, dates, selection, search, rea
         </div>
       </div>
       <div className="px-4 pb-4 text-sm text-muted-foreground">
-        Bill dates · {period} · Current balances
+        <div className="flex flex-wrap items-center gap-3">
+          <span>Bill dates · {period} · Current balances</span>
+          <label className="ml-auto flex items-center gap-2 font-medium">
+            Sort by
+            <select className={control + ' text-foreground'} value={filter.sort}
+              onChange={e => change({ ...filter, sort: e.target.value as PurchaseSort })}>
+              {Object.entries(purchaseSortOptions).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+        </div>
         {filter.site != null && <button className="ml-3 min-h-11 font-semibold text-primary underline" onClick={() => change({ ...filter, site: null })}>
           {filter.site || 'Unnamed site'} × Clear site</button>}
         {error && <p role="alert" className="mt-2 text-danger">{error}</p>}
