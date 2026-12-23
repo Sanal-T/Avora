@@ -67,18 +67,26 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
             frame_total, subtotal, profit_percent, profit_amount, pre_tax_total, is_locked,
             locked_at, locked_by, lock_reason, images, frame_images, mockup_image, xmin::text AS row_revision"""
     if source_status:
-        filters.append("lower(trim(status)) = :source_status")
+        status_filter = "lower(trim(status)) = :source_status"
+        if model is SyncEnquiry and source_status == "dropped":
+            status_filter = f"""({status_filter} OR EXISTS (
+                SELECT 1 FROM jsonb_array_elements(COALESCE(to_jsonb(enquiries_register)->'workflow_history', '[]'::jsonb)) event
+                WHERE lower(event->>'to_status') = 'dropped'
+            ))"""
+        filters.append(status_filter)
         params["source_status"] = source_status
     for bound, op, value in (("start", ">=", date_from), ("end", "<=", date_to)):
         if value:
             filters.append(f"COALESCE({day}::date, created_at::date) {op} :{bound}")
             params[bound] = value
     # JSON lookup also supports Scheduler instances awaiting the additive migration.
-    drop_reason = "CASE WHEN lower(trim(status)) = 'dropped' THEN to_jsonb(enquiries_register)->>'drop_reason' END"
+    drop_reason = "CASE WHEN lower(trim(status)) IN ('dropped', 'drop works', 'quote - dropped') THEN to_jsonb(enquiries_register)->>'drop_reason' END"
+    if model is SyncEnquiry:
+        fields += ", COALESCE(to_jsonb(enquiries_register)->'workflow_history', '[]'::jsonb) AS workflow_history, COALESCE((to_jsonb(enquiries_register)->>'workflow_review_required')::boolean, false) AS workflow_review_required"
     if records:
         fields += ", " + record_fields
         if model is SyncEnquiry:
-            fields += f", {drop_reason} AS drop_reason"
+            fields += f", {drop_reason} AS drop_reason, design_assigned_date, design_approved_date, linked_work_confirmed_id, job_card_date"
         if model is SyncQuotation and include_details:
             fields += ", quotation_line_items, products"
     if search:
@@ -145,8 +153,11 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
                         if isinstance(candidate, list) and candidate:
                             row.selected_option_items = candidate
                             break
-        if model is SyncEnquiry and data.get("linked_task_id") is not None:
-            row.linked_task_source_pk = str(data["linked_task_id"])
+        if model is SyncEnquiry:
+            if data.get("linked_task_id") is not None:
+                row.linked_task_source_pk = str(data["linked_task_id"])
+            if data.get("linked_work_confirmed_id") is not None:
+                row.linked_work_confirmed_source_pk = str(data["linked_work_confirmed_id"])
         if model is SyncDesignTask:
             row.deadline_at = parse_datetime(data["deadline_at"])
             row.assignee_source_pk = str(data.get("user_id") or "")
@@ -164,7 +175,11 @@ def scheduler_task_titles():
 def read_original_production(date_from, date_to, *, workflow_only=False, offset=0, limit=None):
     if not source_enabled(SOURCE_SCHEDULER):
         return []
-    status_filter = "lower(trim(status)) IN ('production', 'under production', 'completed')"
+    production_predicate = "(lower(trim(status)) LIKE 'production - %' OR lower(trim(status)) IN ('production', 'under production', 'printing', 'cutting'))"
+    status_filter = f"""({production_predicate} OR production_added_at IS NOT NULL OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(COALESCE(to_jsonb(enquiries_register)->'workflow_history', '[]'::jsonb)) event
+        WHERE lower(event->>'to_status') LIKE 'production - %' OR lower(event->>'to_status') IN ('production', 'under production', 'printing', 'cutting')
+    ))"""
     sql = f"""
         WITH production_enquiries AS (
             SELECT * FROM public.enquiries_register
@@ -174,7 +189,15 @@ def read_original_production(date_from, date_to, *, workflow_only=False, offset=
                    e.sl_no AS enquiry_number, e.job_card_no,
                    NULLIF(trim(e.job_card_date::text), '')::date AS job_card_date,
                    e.project_name, e.client_name, e.quotation_number AS confirmed_quotation_no,
-                   e.quotation_amount, e.status AS production_status, e.remarks,
+                   e.quotation_amount,
+                   CASE WHEN {production_predicate.replace("status", "e.status")} THEN e.status
+                        ELSE COALESCE((
+                            SELECT event->>'to_status'
+                            FROM jsonb_array_elements(COALESCE(to_jsonb(e)->'workflow_history', '[]'::jsonb)) WITH ORDINALITY AS h(event, sequence)
+                            WHERE lower(event->>'to_status') LIKE 'production - %' OR lower(event->>'to_status') IN ('production', 'under production', 'printing', 'cutting')
+                            ORDER BY sequence DESC LIMIT 1
+                        ), 'Production - Details Sent to Production') END AS production_status,
+                   e.status AS current_workflow_status, e.remarks,
                    e.created_at AS source_created_at, e.updated_at, e.production_added_at AS added_at,
                    COALESCE(NULLIF(trim(e.job_card_date::text), '')::date, e.updated_at::date, e.created_at::date) AS record_date
             FROM production_enquiries e
@@ -185,11 +208,12 @@ def read_original_production(date_from, date_to, *, workflow_only=False, offset=
             SELECT w.id::text, NULL, NULL, w.job_card_no,
                    NULLIF(trim(w.job_card_date::text), '')::date,
                    w.project_name, w.client_name, w.confirmed_quotation_no,
-                   w.quotation_amount, w.production_status, NULL, w.created_at, w.updated_at,
+                   w.quotation_amount, w.production_status, NULL, NULL, w.created_at, w.updated_at,
                    NULLIF(trim(w.created_at::text), '')::timestamptz,
                    COALESCE(NULLIF(trim(w.job_card_date::text), '')::date, w.created_at::date)
             FROM public.accounts_work_confirmed w
-            WHERE NOT EXISTS (
+            WHERE NOT EXISTS (SELECT 1 FROM public.enquiries_register er WHERE er.linked_work_confirmed_id = w.id OR (NULLIF(lower(trim(er.job_card_no)), '') = lower(trim(w.job_card_no))))
+            AND NOT EXISTS (
                 SELECT 1 FROM production_enquiries e
                 WHERE e.linked_work_confirmed_id = w.id
                    OR (NULLIF(lower(trim(e.job_card_no)), '') = lower(trim(w.job_card_no)))
@@ -199,7 +223,7 @@ def read_original_production(date_from, date_to, *, workflow_only=False, offset=
         )
         SELECT id, enquiry_id, enquiry_number, job_card_no, job_card_date,
                project_name, client_name, confirmed_quotation_no, quotation_amount,
-               production_status, remarks, source_created_at, record_date, added_at
+               production_status, current_workflow_status, remarks, source_created_at, record_date, added_at
         FROM production_register
         WHERE 1=1
     """

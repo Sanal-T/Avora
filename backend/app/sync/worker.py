@@ -291,6 +291,9 @@ class SyncWorker:
             row.job_card_no = p.get("job_card_no")
             row.source_status = p.get("status")
             row.workflow_stage = p.get("workflow_stage")
+            if "workflow_history" in p and isinstance(p["workflow_history"], list):
+                row.workflow_history = p["workflow_history"]
+            row.workflow_review_required = parse_bool(p.get("workflow_review_required"), False)
             row.priority = p.get("priority")
             row.remarks = p.get("remarks")
             row.linked_task_source_pk = (

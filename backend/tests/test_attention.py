@@ -21,28 +21,12 @@ def _admin_headers(client):
     return {"Authorization": f"Bearer {res.json()['access_token']}"}
 
 
-def test_follow_up_remarks_independent_of_contact_date(client, monkeypatch):
-    def add_follow_up(queue, external):
-        queue.follow_up("follow:903", "ENQ-903", None, None)
-
-    monkeypatch.setattr(Attention, "local", add_follow_up)
+def test_removed_quotation_follow_up_endpoints(client):
     headers = _admin_headers(client)
     key = {"record_key": "follow:903"}
-    dates = "/api/dashboard/attention-dates"
-    remarks = "/api/dashboard/follow-up-remarks"
-
-    def read():
-        rows = client.get(dates + "?department=quotations", headers=headers).json()["items"]
-        return next(row for row in rows if row["key"] == key["record_key"])
-
-    for note in ("Call back", "Client confirmed"):
-        assert client.put(remarks, headers=headers, json={**key, "remarks": note}).status_code == 200
-        assert read()["remarks"] == note
-    for day in ("2026-12-12", None):
-        assert client.put(dates, headers=headers, json={**key, "event_date": day}).status_code == 200
-        assert read()["remarks"] == "Client confirmed"
-    assert client.put(remarks, headers=headers, json={**key, "remarks": ""}).status_code == 200
-    assert read()["remarks"] == ""
+    assert client.put("/api/dashboard/follow-up-remarks", headers=headers, json={**key, "remarks": "Retired"}).status_code == 404
+    assert client.put("/api/dashboard/attention-dates", headers=headers, json={**key, "event_date": "2026-12-12"}).status_code == 400
+    assert client.get("/api/dashboard/attention-dates?department=quotations", headers=headers).json()["items"] == []
 
 
 def test_recent_design_window(db_session):
@@ -122,22 +106,22 @@ def test_attention_thresholds_missing_dates_and_deduplication(db_session, monkey
 
     scheduler_enquiries = [
         # 48h boundary: 48h ago -> High; 25h ago (due in 23h) -> Upcoming; 10h ago -> Not alerted
-        {"id": 101, "sl_no": 101, "status": "New", "client_name": "C1", "project_name": "Enq Overdue", "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": None, "follow_up_date": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": (now - timedelta(hours=48)).isoformat(), "created_at": None},
-        {"id": 102, "sl_no": 102, "status": "Details Pending", "client_name": "C2", "project_name": "Enq Upcoming", "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": None, "follow_up_date": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": (now - timedelta(hours=25)).isoformat(), "created_at": None},
-        {"id": 103, "sl_no": 103, "status": "New", "client_name": "C3", "project_name": "Enq Fresh", "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": None, "follow_up_date": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": (now - timedelta(hours=10)).isoformat(), "created_at": None},
+        {"id": 101, "sl_no": 101, "status": "New", "client_name": "C1", "project_name": "Enq Overdue", "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": (now - timedelta(hours=48)).isoformat(), "created_at": None},
+        {"id": 102, "sl_no": 102, "status": "Details Pending", "client_name": "C2", "project_name": "Enq Upcoming", "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": (now - timedelta(hours=25)).isoformat(), "created_at": None},
+        {"id": 103, "sl_no": 103, "status": "New", "client_name": "C3", "project_name": "Enq Fresh", "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": (now - timedelta(hours=10)).isoformat(), "created_at": None},
         # Designing with linked_task_id=719 and target_date=None -> must inherit task 719 deadline (Critical) and NOT duplicate task:719
-        {"id": 104, "sl_no": 104, "status": "Designing", "client_name": "C4", "project_name": "Linked Design", "designer_name": "Alice", "linked_task_id": 719, "target_date": None, "quotation_number": None, "follow_up_date": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
+        {"id": 104, "sl_no": 104, "status": "Designing", "client_name": "C4", "project_name": "Linked Design", "designer_name": "Alice", "linked_task_id": 719, "target_date": None, "quotation_number": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
         # Designing with linked_task_id=718 (completed in scheduler) and target_date=None -> skipped
-        {"id": 105, "sl_no": 105, "status": "Designing", "client_name": "C5", "project_name": "Completed Linked", "designer_name": "Bob", "linked_task_id": 718, "target_date": None, "quotation_number": None, "follow_up_date": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
+        {"id": 105, "sl_no": 105, "status": "Designing", "client_name": "C5", "project_name": "Completed Linked", "designer_name": "Bob", "linked_task_id": 718, "target_date": None, "quotation_number": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
         # Approval pending: 201 (Upcoming), 202 (High), 203 (no date -> skipped until date entered)
-        {"id": 201, "sl_no": 201, "status": "Design Approval Pending", "client_name": "C6", "project_name": "App Upcoming", "designer_name": "Alice", "linked_task_id": None, "target_date": None, "quotation_number": None, "follow_up_date": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
-        {"id": 202, "sl_no": 202, "status": "Design Approval Pending", "client_name": "C7", "project_name": "App High", "designer_name": "Alice", "linked_task_id": None, "target_date": None, "quotation_number": None, "follow_up_date": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
-        {"id": 203, "sl_no": 203, "status": "Design Approval Pending", "client_name": "C8", "project_name": "App NoDate", "designer_name": "Alice", "linked_task_id": None, "target_date": None, "quotation_number": None, "follow_up_date": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
-        # Quote sent with follow_up_date overdue -> High, enriched with Quotation Software client/project
-        {"id": 301, "sl_no": 301, "status": "Quote Sent", "client_name": None, "project_name": None, "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": "QT-500", "follow_up_date": "2026-12-10", "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
+        {"id": 201, "sl_no": 201, "status": "Design Approval Pending", "client_name": "C6", "project_name": "App Upcoming", "designer_name": "Alice", "linked_task_id": None, "target_date": None, "quotation_number": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
+        {"id": 202, "sl_no": 202, "status": "Design Approval Pending", "client_name": "C7", "project_name": "App High", "designer_name": "Alice", "linked_task_id": None, "target_date": None, "quotation_number": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
+        {"id": 203, "sl_no": 203, "status": "Design Approval Pending", "client_name": "C8", "project_name": "App NoDate", "designer_name": "Alice", "linked_task_id": None, "target_date": None, "quotation_number": None, "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
+        # Quote sent is excluded from the attention queue.
+        {"id": 301, "sl_no": 301, "status": "Quote Sent", "client_name": None, "project_name": None, "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": "QT-500", "job_card_date": None, "linked_work_confirmed_id": None, "job_card_no": None, "updated_at": now.isoformat(), "created_at": None},
         # Work confirmed awaiting handoff for 2 days -> High; 303 already scheduled via card -> skipped
-        {"id": 302, "sl_no": 302, "status": "Work Confirmed", "client_name": "C9", "project_name": "Handoff Due", "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": "QT-501", "follow_up_date": None, "job_card_date": "2026-12-09", "linked_work_confirmed_id": 801, "job_card_no": "JC-801", "updated_at": now.isoformat(), "created_at": None},
-        {"id": 303, "sl_no": 303, "status": "Work Confirmed", "client_name": "C10", "project_name": "Already Scheduled", "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": None, "follow_up_date": None, "job_card_date": "2026-12-09", "linked_work_confirmed_id": 802, "job_card_no": "JC-802", "updated_at": now.isoformat(), "created_at": None},
+        {"id": 302, "sl_no": 302, "status": "Work Confirmed", "client_name": "C9", "project_name": "Handoff Due", "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": "QT-501", "job_card_date": "2026-12-09", "linked_work_confirmed_id": 801, "job_card_no": "JC-801", "updated_at": now.isoformat(), "created_at": None},
+        {"id": 303, "sl_no": 303, "status": "Work Confirmed", "client_name": "C10", "project_name": "Already Scheduled", "designer_name": None, "linked_task_id": None, "target_date": None, "quotation_number": None, "job_card_date": "2026-12-09", "linked_work_confirmed_id": 802, "job_card_no": "JC-802", "updated_at": now.isoformat(), "created_at": None},
     ]
 
     scheduler_tasks = [
@@ -239,9 +223,8 @@ def test_attention_thresholds_missing_dates_and_deduplication(db_session, monkey
     assert "approval:203" not in items
     assert "approval:203" in queue.records  # editable even before date set
 
-    # Quotations follow-up enrichment & handoff deduplication
-    assert items["follow:301"].client == "Quote Client"
-    assert items["follow:301"].priority == "High"
+    # Quotation handoff deduplication
+    assert "follow:301" not in items and "follow:301" not in queue.records
     assert items["handoff:302"].priority == "High"
     assert "handoff:303" not in items  # cleared by slot_802
 
