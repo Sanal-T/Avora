@@ -1,0 +1,25 @@
+(staff) {
+    @outside not remote_ip {$STAFF_CIDRS}
+    respond @outside 403
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy same-origin
+        X-Frame-Options SAMEORIGIN
+    }
+}
+
+{$AVORA_URL} {
+    import staff
+    reverse_proxy dashboard:80
+}
+
+{$SCHEDULER_URL} {
+    import staff
+    reverse_proxy scheduler:5050
+}
+
+{$QUOTATION_URL} {
+    import staff
+    respond /api/avora-review/* 404
+    reverse_proxy quotation:7000
+}

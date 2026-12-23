@@ -1,5 +1,13 @@
 # Hetzner staging
 
+This Compose file is for private testing with restored copies only. Keep all three database hosts and both sync URLs inside the staging network. Never reuse office environment files. The sync worker can acknowledge events, and migrations can remove records. Keep the sync profile off until you verify its targets. Use separate project and data directories for each environment.
+
+Set `SCHEDULER_URL` and `QUOTATION_URL` in the Compose shell before building. Use exact browser origins without trailing slashes. Defaults match the localhost tunnel below. Both Node services use their respective origins for CORS. Compose requires PostgreSQL settings and disables scheduled reminders, video imports, Scheduler jobs and automatic Tally sync even if the service environment files enable them. Leave Google credentials, SMTP and messaging credentials unset. These switches do not block manual requests. Isolate staging from external delivery services.
+
+For a future HTTPS deployment set `SECURE_COOKIES=true` in both Node service environments and restrict `TRUSTED_PROXY` to the actual proxy address. Keep direct ports private. Full Scheduler authorization is still pending. This bundle must stay private.
+
+Run `docker compose --profile sync config --quiet` after provisioning private settings. Build each service separately. Check `docker compose ps` and test the three browser URLs. Scheduler health confirms process availability only. Test a database-backed enquiry read separately. Test Quotation option editing and document exports with synthetic records.
+
 Place the three source folders next to each other with their current names: `AVORA`, `Designers Task Scheduler`, and `Quotation System`. Use the current working copies, including the sync migrations and Scheduler link changes. Exclude `.env` files, local databases, uploads, WhatsApp sessions, and dependency caches from source transfers. Transfer database dumps and upload backups separately over SSH.
 
 ## Private deployment

@@ -22,6 +22,16 @@ services:
 
   avora:
     <<: *avora
+    environment:
+      APP_ENV: production
+      ENABLE_BACKGROUND_REMINDERS: "false"
+      VIDEO_FEEDBACK_INBOX_URL: ""
+      VIDEO_FEEDBACK_SYNC_TOKEN: ""
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     volumes:
       - ./data/avora:/app/uploads
 
@@ -31,6 +41,7 @@ services:
       dockerfile: deploy/hetzner/Dockerfile.dashboard
       args:
         VITE_SCHEDULER_URL: ${SCHEDULER_URL:-http://localhost:5050}
+        VITE_QUOTATION_URL: ${QUOTATION_URL:-http://localhost:7000}
     ports:
       - "127.0.0.1:5173:80"
     restart: unless-stopped
@@ -46,6 +57,16 @@ services:
       context: ../../../Designers Task Scheduler
       dockerfile: ../AVORA/deploy/hetzner/Dockerfile.scheduler
     env_file: .env.scheduler
+    environment:
+      STAFF_ORIGINS: ${SCHEDULER_URL:-http://localhost:5050}
+      REQUIRE_POSTGRES: "true"
+      STAFF_SECURITY: "true"
+      SCHEDULER_BACKGROUND_JOBS: "false"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5050/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     volumes:
       - ./data/scheduler:/app/server/uploads
       - ./data/scheduler-whatsapp:/app/server/whatsapp_auth
@@ -61,6 +82,15 @@ services:
       context: ../../../Quotation System
       dockerfile: ../AVORA/deploy/hetzner/Dockerfile.quotation
     env_file: .env.quotation
+    environment:
+      STAFF_ORIGINS: ${QUOTATION_URL:-http://localhost:7000}
+      REQUIRE_POSTGRES: "true"
+      TALLY_AUTO_SYNC_ENABLED: "false"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/api/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     volumes:
       - ./data/quotation:/app/server/uploads
     ports:

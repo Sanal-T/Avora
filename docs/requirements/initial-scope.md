@@ -27,7 +27,7 @@ This document captures the project brief as received. The source notes that the 
 ### Quotation management
 
 - Track quotations by day, week, and month.
-- Track quotation follow-ups, next reminder dates, and customer approval.
+- Track customer approval.
 - Send approved quotations to production.
 - Track final bill calculations and monetary values.
 

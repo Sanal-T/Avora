@@ -10,6 +10,7 @@ from app.models.enquiry import Enquiry, EnquiryStatusHistory
 from app.models.sync_mirrors import SyncEnquiry
 from app.services import audit_service
 from app.sync.mirror_readers import get_sync_enquiry_counts, list_sync_enquiries_as_read
+from app.sync.workflow import stage_of, stage_status, normalize_status, is_dropped, STAGES
 from app.schemas.enquiry import EnquiryCreate, EnquiryRead, EnquiryStatusHistoryRead, EnquiryStatusUpdate, EnquirySummaryResponse, EnquiryUpdate
 
 
@@ -59,7 +60,6 @@ def _to_enquiry_read(enquiry: Enquiry, include_history: bool = True) -> EnquiryR
         rejection_reason=enquiry.rejection_reason,
         pending_reason=enquiry.pending_reason,
         lost_reason=enquiry.lost_reason,
-        next_follow_up_date=enquiry.next_follow_up_date,
         remarks=enquiry.remarks,
         qualified_at=enquiry.qualified_at,
         qualified_by_name=qualified_by_name,
@@ -132,6 +132,15 @@ def list_enquiries(
     statuses = {"pending": {"New", "Pending", "Under Review"}, "qualified": {"Qualified"}, "converted": {"Converted"}}.get(dashboard_filter)
     if statuses is not None:
         combined = [item for item in combined if item.status in statuses]
+    if dashboard_filter in {"proposal", "reccee"}:
+        combined = [item for item in combined if stage_of(item.source_status) == dashboard_filter]
+    elif dashboard_filter == "dropped":
+        combined = [item for item in combined if is_dropped(item.source_status) or item.status == "Rejected"]
+    elif dashboard_filter == "workflow-follow-up":
+        combined = [item for item in combined if normalize_status(item.source_status) in {"quote - approval pending", "quote - hold"}]
+    elif dashboard_filter and dashboard_filter.startswith("workflow:"):
+        stages = dashboard_filter.removeprefix("workflow:").split(",")
+        combined = [item for item in combined if item.source_system and any(stage_status(item, stage) for stage in stages if stage in STAGES)]
     total = len(combined)
     if page_size is None:
         return total, combined
@@ -179,7 +188,6 @@ def create_enquiry(db: Session, data: EnquiryCreate, user_id: uuid.UUID | None =
         requirement_summary=data.requirement_summary,
         estimated_budget=data.estimated_budget,
         priority=data.priority,
-        next_follow_up_date=data.next_follow_up_date,
         remarks=data.remarks,
     )
     try:

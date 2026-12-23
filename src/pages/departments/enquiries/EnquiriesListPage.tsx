@@ -6,14 +6,14 @@ import { Button } from '../../../components/ui/Button'
 import { DataTable, type ColumnDef, type QuickFilterTab } from '../../../components/shared/DataTable'
 import { StatusBadge } from '../../../components/shared/StatusBadge'
 import type { MockEnquiry } from '../../../data/mockData'
-import { enquiryApi, type Enquiry } from '../../../lib/api'
+import { enquiryApi, isDroppedWorkflow, type Enquiry } from '../../../lib/api'
 import { getCachedData, invalidateCache, setCachedData } from '../../../lib/cache'
 import { EnquiryFormModal } from './EnquiryFormModal'
 
 function toUiEnquiry(e: Enquiry): MockEnquiry {
   let uiStatus: MockEnquiry['status'] = 'pending'
   const s = (e.status || '').toLowerCase()
-  if (e.source_status?.trim().toLowerCase() === 'dropped') uiStatus = 'dropped'
+  if (isDroppedWorkflow(e.source_status)) uiStatus = 'dropped'
   else if (s.includes('qualif')) uiStatus = 'qualified'
   else if (s.includes('convert')) uiStatus = 'converted'
 
@@ -27,6 +27,7 @@ function toUiEnquiry(e: Enquiry): MockEnquiry {
     requirement: e.requirement_summary,
     source: e.source || 'Direct',
     status: uiStatus,
+    sourceStatus: e.source_status,
     dropReason: uiStatus === 'dropped' ? e.drop_reason : null,
     budget: e.estimated_budget ? `₹${Number(e.estimated_budget).toLocaleString('en-IN')}` : '₹0',
     assignedTo: e.assigned_employee_name || 'Unassigned',
@@ -75,13 +76,15 @@ export function EnquiriesListPage() {
   const filterTabs: QuickFilterTab[] = [
     { id: 'all', label: 'All Enquiries', count: data.length },
     { id: 'pending', label: 'Pending Review', count: data.filter((e) => e.status === 'pending').length },
+    { id: 'proposal', label: 'Proposal', count: data.filter(e => e.sourceStatus?.toLowerCase() === 'proposal').length },
+    { id: 'reccee', label: 'Reccee', count: data.filter(e => e.sourceStatus?.toLowerCase() === 'reccee').length },
     { id: 'qualified', label: 'Qualified', count: data.filter((e) => e.status === 'qualified').length },
     { id: 'converted', label: 'Converted', count: data.filter((e) => e.status === 'converted').length },
     { id: 'dropped', label: 'Dropped', count: data.filter((e) => e.status === 'dropped').length },
   ]
 
   const filteredData =
-    activeTab === 'all' ? data : data.filter((e) => e.status === activeTab)
+    activeTab === 'all' ? data : data.filter((e) => e.status === activeTab || e.sourceStatus?.toLowerCase() === activeTab)
 
   const columns: ColumnDef<MockEnquiry>[] = [
     {

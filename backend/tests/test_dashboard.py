@@ -108,15 +108,18 @@ def test_designing_enquiries_count_once_as_in_progress(client, monkeypatch):
     enquiries = [
         SyncEnquiry(id=uuid4(), source_pk="27", sl_no=27, source_status="Designing",
                     source_system="designer_task_scheduler", source_created_at=recent, linked_task_source_pk="8"),
-        SyncEnquiry(id=uuid4(), source_pk="28", sl_no=28, source_status="Designing",
+        SyncEnquiry(id=uuid4(), source_pk="28", sl_no=28, source_status="Design - Approval Pending",
                     source_system="designer_task_scheduler", source_created_at=recent),
+        SyncEnquiry(id=uuid4(), source_pk="29", sl_no=29, source_status="Estimation - Pending",
+                    source_system="designer_task_scheduler", source_created_at=recent,
+                    workflow_history=[{"to_status":"Design - In Progress"}]),
     ]
     task = SyncDesignTask(id=uuid4(), source_pk="8", source_status="completed", source_created_at=recent)
 
     def read_rows(db, model, date_from, date_to, **kwargs):
         assert (str(date_from), str(date_to)) == ("2020-12-01", "2020-12-12")
         if model is SyncEnquiry:
-            if kwargs.get("source_status") == "designing":
+            if kwargs.get("source_status") in (None, "designing"):
                 return enquiries
             assert kwargs.get("source_status") == "dropped"
             return []
@@ -135,6 +138,7 @@ def test_designing_enquiries_count_once_as_in_progress(client, monkeypatch):
     assert next(m["value"] for m in summary.json()["metrics"] if m["label"] == "In progress") == "2"
     assert {r["source_enquiry_id"] for r in records.json()["items"] if r["is_read_only"]} == {"27", "28"}
     assert str(task.id) not in {r["id"] for r in all_records.json()["items"]}
+    assert next(r["status"] for r in all_records.json()["items"] if r["source_enquiry_id"] == "29") == "Completed"
 
 
 def test_dropped_designs_include_reason_and_counts(client, monkeypatch):

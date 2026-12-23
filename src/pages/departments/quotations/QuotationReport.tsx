@@ -75,11 +75,6 @@ export function QuotationReport({ quote: q }: { quote: Quotation }) {
       {q.items?.length ? <Section title="Quoted items" rows={lines(q.items)} /> :
         <p className="text-sm text-muted-foreground">No item breakdown recorded.</p>}
       {q.sections?.map((section, i) => <Section key={i} {...section} />)}
-      <Section title="Follow-ups" rows={(q.follow_ups || []).map(f => ({
-        Scheduled: f.scheduled_date, Owner: f.assigned_employee_name || '', Contact: f.contacted_person || '',
-        Company: f.company || '', Method: f.contact_method || '', Notes: f.notes, Response: f.customer_response || '',
-        Outcome: f.outcome || '', Next: f.next_follow_up_date || '', Completed: f.completed_date || (f.is_completed ? 'Yes' : 'No'),
-      }))} />
       {q.revisions?.map(r => (
         <section key={r.id}>
           <h2 className="font-semibold">Revision {r.revision_number} · {money(r.total_amount)}</h2>

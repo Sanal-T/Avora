@@ -1,0 +1,31 @@
+# Use only after verifying the staff network and DNS.
+services:
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      AVORA_URL: ${AVORA_URL:?Set the HTTPS dashboard origin}
+      SCHEDULER_URL: ${SCHEDULER_URL:?Set the HTTPS scheduler origin}
+      QUOTATION_URL: ${QUOTATION_URL:?Set the HTTPS quotation origin}
+      STAFF_CIDRS: ${STAFF_CIDRS:?Set space-separated office or VPN network ranges}
+    volumes:
+      - ./Caddyfile.https:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddyconfig:/config
+  avora:
+    environment:
+      CORS_ORIGINS: ${AVORA_URL:?Set the HTTPS dashboard origin}
+  scheduler:
+    environment:
+      SECURE_COOKIES: "true"
+      TRUSTED_PROXY: "1"
+  quotation:
+    environment:
+      SECURE_COOKIES: "true"
+      TRUSTED_PROXY: "1"
+volumes:
+  certificates:
+  caddyconfig:

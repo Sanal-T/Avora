@@ -108,7 +108,7 @@ Avora ERP enforces strict atomic boundaries around business workflows involving 
 - In addition to pre-checking existing work orders, `convert_quotation_to_work_order` traps `sqlalchemy.exc.IntegrityError` to catch concurrent conversion attempts and returns a clean `HTTP 409 Conflict` without leaking database driver details.
 
 ### Foreign Key & Deletion Policies
-- **Cascading Child Records (`ondelete="CASCADE"`):** Line items (`quotation_items`), revisions (`quotation_revisions`), follow-ups (`quotation_follow_ups`), tasks (`production_tasks`), and installations (`installations`) cascade with their parent header records.
+- **Cascading Child Records (`ondelete="CASCADE"`):** Line items (`quotation_items`), revisions (`quotation_revisions`), tasks (`production_tasks`), and installations (`installations`) cascade with their parent header records.
 - **Referential Protection (`ondelete="RESTRICT"`):** Customer and quotation links on work orders prevent accidental orphan data.
 - **Soft Delete Filtering:** Customer, Enquiry, Design, Quotation, WorkOrder, and Feedback use `is_deleted=True` and `deleted_at=datetime.now(timezone.utc)` for soft deletion. All service queries consistently filter `is_deleted == False`.
 

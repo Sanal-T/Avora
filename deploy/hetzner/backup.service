@@ -1,0 +1,11 @@
+[Unit]
+Description=Encrypted database and uploads backup
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/interext/AVORA/deploy/hetzner
+EnvironmentFile=/etc/interext/backup.env
+ExecStart=/bin/bash encrypted-backup.sh
+UMask=0077

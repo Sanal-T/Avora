@@ -22,9 +22,6 @@ export function getAttentionRecordPath(item: ApiActionItem): string {
       }
       return ref ? `/designs/${encodeURIComponent(ref)}` : '/designs'
     case 'quotations': {
-      if (item.key.startsWith('local-follow:')) {
-        return `/quotations/${encodeURIComponent(item.key.slice('local-follow:'.length))}`
-      }
       const enquiryRef = ref.split(' / ')[0]?.trim()
       if (enquiryRef) {
         return `/enquiries/${encodeURIComponent(enquiryRef)}`
