@@ -11,7 +11,12 @@ FROM node:24-bookworm-slim
 WORKDIR /app/server
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev
-COPY server ./
+COPY server/server.js server/db.js ./
+COPY server/routes ./routes
+COPY server/services ./services
+COPY server/utils ./utils
+COPY server/migrations ./migrations
+ENV REQUIRE_POSTGRES=true TALLY_AUTO_SYNC_ENABLED=false
 COPY client/package.json /app/client/
 COPY client/src/utils/productUtils.js client/src/utils/quotationProofs.js client/src/utils/optionRevision.js client/src/utils/presetUtils.js /app/client/src/utils/
 RUN node --input-type=module -e "import '../client/src/utils/quotationProofs.js'; import '../client/src/utils/optionRevision.js'"

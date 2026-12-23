@@ -11,7 +11,10 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY server ./server
+COPY server/index.js server/database.js server/database.pg.js server/defaultOrgStructure.json ./server/
+COPY server/routes ./server/routes
+COPY server/services ./server/services
+ENV REQUIRE_POSTGRES=true STAFF_SECURITY=true SCHEDULER_BACKGROUND_JOBS=false
 COPY client/src/workflowStatuses.json ./client/src/
 RUN node -e "require('./client/src/workflowStatuses.json')"
 COPY --from=frontend /app/client/dist ./client/dist
