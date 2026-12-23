@@ -12,6 +12,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY server ./server
+COPY client/src/workflowStatuses.json ./client/src/
+RUN node -e "require('./client/src/workflowStatuses.json')"
 COPY --from=frontend /app/client/dist ./client/dist
 ENV NODE_ENV=production PORT=5050
 CMD ["node", "server/index.js"]

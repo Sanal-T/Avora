@@ -838,25 +838,7 @@ def quotation_pdf(q: QuotationRead) -> bytes:
             )
             story.append(KeepTogether([entry, Spacer(1, 4)]))
 
-    # --- FOLLOW-UPS & REVISIONS (Native Avora quotations) ---
-    for entry in q.follow_ups:
-        story.append(CondPageBreak(110))
-        section_heading("Follow-Up")
-        story.extend(
-            two_col_kv_grid([
-                ("Scheduled", fmt_date(entry.scheduled_date) if entry.scheduled_date else None),
-                ("Owner", entry.assigned_employee_name),
-                ("Contact", entry.contacted_person),
-                ("Company", entry.company),
-                ("Method", entry.contact_method),
-                ("Response", entry.customer_response),
-                ("Outcome", entry.outcome),
-                ("Next", fmt_date(entry.next_follow_up_date) if entry.next_follow_up_date else None),
-                ("Completed", entry.completed_date or ("Yes" if entry.is_completed else "No")),
-                ("Notes", entry.notes),
-            ])
-        )
-
+    # --- REVISIONS (Native Avora quotations) ---
     for revision in q.revisions:
         story.append(CondPageBreak(130))
         section_heading(f"Revision {revision.revision_number}", badge=money(revision.total_amount))

@@ -6,8 +6,7 @@ from app.models.accounts import Invoice
 from app.models.auth import Role, User
 from app.models.design import Design
 from app.models.production import WorkOrder
-from app.models.quotation import Quotation, QuotationFollowUp
-from app.sync.source_readers import uses_original_databases
+from app.models.quotation import Quotation
 from app.models.system import Notification
 
 
@@ -114,46 +113,7 @@ def run_reminder_checks(db: Session) -> dict[str, int]:
     if not mgmt_users:
         return {"created": 0}
 
-    # 1. Quotation follow-ups due or overdue
-    due_follow_ups = (
-        db.query(QuotationFollowUp)
-        .join(Quotation, QuotationFollowUp.quotation_id == Quotation.id)
-        .filter(
-            Quotation.is_deleted == False,
-            QuotationFollowUp.is_completed == False,
-            QuotationFollowUp.scheduled_date <= today,
-        )
-        .all()
-    )
-    for fu in due_follow_ups:
-        status_word = "overdue" if fu.scheduled_date < today else "due today"
-        for u in mgmt_users:
-            if _notify_if_not_sent_today(
-                db,
-                u.id,
-                f"Follow-up {status_word}: {fu.quotation.quotation_number}",
-                f"Quotation {fu.quotation.quotation_number} follow-up scheduled for {fu.scheduled_date}.",
-                "follow_up",
-                f"/quotations/{fu.quotation_id}",
-            ):
-                created_count += 1
-
-    if uses_original_databases(db):
-        from app.services.attention import collect
-
-        queue = collect(db, mgmt_users[0], [], [])
-        for item in queue.items.values():
-            if item.department_id != "quotations" or not item.key.startswith("follow:") or item.priority != "High":
-                continue
-            for user in mgmt_users:
-                if _notify_if_not_sent_today(
-                    db, user.id, f"Follow-up overdue: {item.reference}",
-                    f"{item.reference} is waiting for a customer follow-up.",
-                    "follow_up", "/quotations?tab=follow_up",
-                ):
-                    created_count += 1
-
-    # 2. Quotations nearing expiry
+    # Quotations nearing expiry
     expiring_quotes = (
         db.query(Quotation)
         .filter(
@@ -177,7 +137,7 @@ def run_reminder_checks(db: Session) -> dict[str, int]:
             ):
                 created_count += 1
 
-    # 3. Overdue designs
+    # Overdue designs
     overdue_designs = (
         db.query(Design)
         .filter(
@@ -200,7 +160,7 @@ def run_reminder_checks(db: Session) -> dict[str, int]:
             ):
                 created_count += 1
 
-    # 4. Delayed production work orders
+    # Delayed production work orders
     delayed_wos = (
         db.query(WorkOrder)
         .filter(
@@ -223,7 +183,7 @@ def run_reminder_checks(db: Session) -> dict[str, int]:
             ):
                 created_count += 1
 
-    # 5. Overdue invoices
+    # Overdue invoices
     overdue_invoices = (
         db.query(Invoice)
         .filter(

@@ -1,3 +1,5 @@
+from collections import OrderedDict
+from time import monotonic
 from datetime import datetime, timezone
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -10,6 +12,23 @@ from app.models.auth import Role, User
 from app.schemas.auth import ChangePasswordRequest, LoginRequest, Token, UserRead
 
 router = APIRouter()
+
+# Single Uvicorn worker per deployment. Bound the number of tracked clients.
+_attempts: OrderedDict[str, tuple[float, int]] = OrderedDict()
+
+
+def check_login_rate(client: str) -> None:
+    now = monotonic()
+    start, count = _attempts.get(client, (now, 0))
+    if now - start >= 60:
+        start, count = now, 0
+    if count >= 60:
+        raise HTTPException(429, "Too many login attempts.", headers={"Retry-After": str(int(60 - (now - start)) + 1)})
+    _attempts[client] = (start, count + 1)
+    _attempts.move_to_end(client)
+    if len(_attempts) > 4096:
+        _attempts.popitem(last=False)
+
 
 
 def _format_user_read(user: User) -> UserRead:
@@ -34,6 +53,7 @@ async def login_for_access_token(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
 ) -> Token:
+    check_login_rate(request.client.host if request.client else "unknown")
     email = None
     password = None
 

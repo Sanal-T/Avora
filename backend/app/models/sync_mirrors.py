@@ -203,6 +203,8 @@ class SyncEnquiry(Base):
     job_card_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
     source_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
     workflow_stage: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    workflow_history: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONType, nullable=True)
+    workflow_review_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     priority: Mapped[str | None] = mapped_column(String(32), nullable=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
     drop_reason: Mapped[str | None] = query_expression()

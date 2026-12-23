@@ -1,3 +1,30 @@
+def test_production_requires_explicit_database(monkeypatch):
+    import pytest
+    from app.core.config import Settings
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    options = dict(_env_file=None, app_env="production", secret_key="a" * 48, admin_password="test-only-password")
+    with pytest.raises(ValueError, match="explicit DATABASE_URL"):
+        Settings(**options)
+    Settings(**options, database_url="postgresql://app@postgres/avora")
+
+
+def test_login_limit_is_per_client_and_expires(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from app.api.routes import auth
+
+    monkeypatch.setattr(auth, "monotonic", lambda: 100)
+    for _ in range(60):
+        auth.check_login_rate("rate-test")
+    with pytest.raises(HTTPException) as error:
+        auth.check_login_rate("rate-test")
+    assert error.value.status_code == 429
+    auth.check_login_rate("other-client")
+    monkeypatch.setattr(auth, "monotonic", lambda: 161)
+    auth.check_login_rate("rate-test")
+
+
 def test_login_success(client):
     response = client.post("/api/auth/login", json={
         "email": "admin@avora.io",

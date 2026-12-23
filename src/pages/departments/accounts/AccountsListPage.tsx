@@ -7,6 +7,7 @@ import type { RangeKey } from '../../../data/dashboard'
 import { rangeDates } from '../../../lib/dates'
 import { initialFilter, purchaseDates, PurchaseControls, selectPurchases } from './PurchaseControls'
 import { SchedulerLedgerTable } from './SchedulerLedgerTable'
+import { WorkflowStageRegister } from '../WorkflowStageRegister'
 import { accountsApi, type SchedulerLedgerEntry } from '../../../lib/api'
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 })
@@ -38,7 +39,8 @@ export function AccountsListPage({ rangeId }: { rangeId: RangeKey }) {
 function AccountsLedger({ rangeId }: { rangeId: RangeKey }) {
   const { dateFrom, dateTo } = rangeDates(rangeId)
   const [searchParams] = useSearchParams()
-  const view = searchParams.get('ledger') === 'work-confirmed' ? 'work-confirmed' : 'purchases'
+  const requestedLedger = searchParams.get('ledger')
+  const view = requestedLedger === 'billing' || requestedLedger === 'payment' || requestedLedger === 'work-confirmed' ? requestedLedger : 'purchases'
   const initialSearch = searchParams.get('search') || ''
   const [schedulerRefresh, setSchedulerRefresh] = useState(0)
 
@@ -92,17 +94,28 @@ function AccountsLedger({ rangeId }: { rangeId: RangeKey }) {
           </Link>
         ))}
       </nav>
+      <nav className="flex gap-3 mb-5" aria-label="Accounts workflow">
+        {(['billing', 'payment'] as const).map(ledger => (
+          <Link key={ledger} to={'/accounts?ledger=' + ledger} aria-current={view === ledger ? 'page' : undefined}
+            className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium aria-[current=page]:border-primary aria-[current=page]:text-primary">
+            {ledger === 'billing' ? 'Billing' : 'Payment'}
+          </Link>
+        ))}
+      </nav>
+      {view === 'billing' || view === 'payment' ? <WorkflowStageRegister key={view} title={view === 'billing' ? 'Billing' : 'Payment'}
+        stages={view} dateFrom={dateFrom} dateTo={dateTo} refresh={schedulerRefresh} financialRows={confirmed.items} /> : <>
       <h2 className="mb-4 font-semibold">{active.title}</h2>
       {view === 'purchases' && <PurchaseControls filter={filter} change={setFilter} dates={dates}
         selection={selection} search={search} ready={!!purchases.items} />}
       <SchedulerLedgerTable
         key={view + ':' + initialSearch}
-        ledger={view}
+        ledger={active.ledger}
         items={active.items}
         error={active.error}
         refresh={schedulerRefresh}
         search={search} setSearch={setSearch}
       />
+      </>}
     </PageContainer>
   )
 }

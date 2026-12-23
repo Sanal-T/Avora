@@ -2,14 +2,14 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, SoftDeleteMixin, TimestampMixin, utc_now
 
 if TYPE_CHECKING:
-    from app.models.auth import Employee, User
+    from app.models.auth import User
     from app.models.customer import Customer
     from app.models.design import Design
     from app.models.enquiry import Enquiry
@@ -54,7 +54,6 @@ class Quotation(Base, TimestampMixin, SoftDeleteMixin):
     project: Mapped["Project | None"] = relationship("Project", foreign_keys=[project_id])
     items: Mapped[list["QuotationItem"]] = relationship("QuotationItem", back_populates="quotation", cascade="all, delete-orphan", order_by="QuotationItem.sort_order.asc()")
     revisions: Mapped[list["QuotationRevision"]] = relationship("QuotationRevision", back_populates="quotation", cascade="all, delete-orphan", order_by="QuotationRevision.revision_number.desc()")
-    follow_ups: Mapped[list["QuotationFollowUp"]] = relationship("QuotationFollowUp", back_populates="quotation", cascade="all, delete-orphan", order_by="QuotationFollowUp.scheduled_date.asc()")
     status_history: Mapped[list["QuotationStatusHistory"]] = relationship("QuotationStatusHistory", back_populates="quotation", cascade="all, delete-orphan", order_by="QuotationStatusHistory.created_at.desc()")
     work_order: Mapped["WorkOrder | None"] = relationship("WorkOrder", back_populates="quotation", uselist=False)
 
@@ -88,27 +87,6 @@ class QuotationRevision(Base, TimestampMixin):
 
     quotation: Mapped["Quotation"] = relationship("Quotation", back_populates="revisions")
     created_by: Mapped["User | None"] = relationship("User")
-
-
-class QuotationFollowUp(Base, TimestampMixin):
-    __tablename__ = "quotation_follow_ups"
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    quotation_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("quotations.id", ondelete="CASCADE"), nullable=False, index=True)
-    scheduled_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    completed_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    contacted_person: Mapped[str | None] = mapped_column(String(150), nullable=True)
-    company: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    contact_method: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    customer_response: Mapped[str | None] = mapped_column(Text, nullable=True)
-    next_follow_up_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
-    notes: Mapped[str] = mapped_column(Text, nullable=False)
-    outcome: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    assigned_employee_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("employees.id", ondelete="SET NULL"), nullable=True)
-    is_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
-
-    quotation: Mapped["Quotation"] = relationship("Quotation", back_populates="follow_ups")
-    assigned_employee: Mapped["Employee | None"] = relationship("Employee")
 
 
 class QuotationStatusHistory(Base):

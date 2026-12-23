@@ -13,6 +13,7 @@ export type UiEnquiry = {
   source: string
   status: 'pending' | 'qualified' | 'converted' | 'dropped'
   dropReason?: string | null
+  sourceStatus?: string | null
   budget: string
   assignedTo: string
   createdAt: string

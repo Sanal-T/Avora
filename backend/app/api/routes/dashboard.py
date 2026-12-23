@@ -3,9 +3,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
@@ -18,11 +16,12 @@ from app.models.design import Design
 from app.models.enquiry import Enquiry, EnquiryStatusHistory
 from app.models.feedback import Feedback
 from app.models.production import WorkOrder
-from app.models.quotation import Quotation, QuotationFollowUp, QuotationStatusHistory
+from app.models.quotation import Quotation, QuotationStatusHistory
 from app.api.routes.sync_mirrors import READ_ROLES
 from app.models.sync_mirrors import SyncComplaint, SyncDesignTask, SyncEnquiry, SyncQuotation
 from app.schemas.production import ProductionSummaryResponse
 from app.sync.mirror_readers import map_sync_production_status
+from app.sync.workflow import is_confirmed, stage_status, STAGES
 from app.sync.source_readers import original_activity_rows, original_staff_names, read_original_production, read_original_rows, read_scheduler_finance_totals, uses_original_databases, uses_scheduler_workflow
 from app.services import (
     design_service,
@@ -34,8 +33,6 @@ from app.services import (
 )
 from app.services.attention import (
     ActionItem as AttentionActionItem,
-    EDIT_ROLES,
-    FollowUpRemark,
     collect as collect_attention,
     save_attention_date,
 )
@@ -164,7 +161,7 @@ def _build_quotations_summary(db: Session, date_from: date | None = None, date_t
     q_summary = quotation_service.get_quotation_summary(db, date_from=date_from, date_to=date_to)
     converted = q_summary.converted_quotations
     if uses_scheduler_workflow(db):
-        converted = len(read_original_rows(db, SyncEnquiry, date_from, date_to, source_status="work confirmed"))
+        converted = sum(is_confirmed(row.source_status) for row in read_original_rows(db, SyncEnquiry, date_from, date_to))
     card = DepartmentSummary(
         id="quotations",
         name="Quotations",
@@ -185,7 +182,7 @@ def _build_production_summary(db: Session, date_from: date | None = None, date_t
     local_summary = production_service.get_production_summary(db, date_from=date_from, date_to=date_to, native_only=workflow)
     if workflow:
         rows = read_original_production(date_from, date_to, workflow_only=True)
-        completed = sum(map_sync_production_status(row["production_status"]) == "completed" for row in rows)
+        completed = sum(map_sync_production_status(row["production_status"], row.get("current_workflow_status")) == "completed" for row in rows)
         prod_summary = ProductionSummaryResponse(
             total_work_orders=len(rows) + local_summary.total_work_orders,
             active_work_orders=len(rows) - completed + local_summary.active_work_orders,
@@ -619,39 +616,8 @@ def get_attention_dates(
     records = list(attention_queue.records.values())
     if dept_filter and dept_filter != "all":
         records = [item for item in records if item.department_id == dept_filter]
-    keys = [item.key for item in records if item.department_id == "quotations"]
-    if keys:
-        remarks = dict(db.query(FollowUpRemark.record_key, FollowUpRemark.remarks)
-                       .filter(FollowUpRemark.record_key.in_(keys)).all())
-        for item in records:
-            item.remarks = remarks.get(item.key, "")
     records.sort(key=lambda item: (item.event_date is not None, item.event_date or date.max, item.reference, item.key))
     return AttentionDatesResponse(items=records, unavailable_sources=attention_queue.unavailable_sources)
-
-
-class RemarkUpdate(BaseModel):
-    record_key: str = Field(max_length=180, pattern=r"^(follow|local-follow):[a-zA-Z0-9-]+$")
-    remarks: str = Field(max_length=2000)
-
-
-@router.put("/follow-up-remarks")
-def save_remark(
-    payload: RemarkUpdate,
-    db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_roles(list(EDIT_ROLES["quotations"])))],
-):
-    queue = collect_attention(db, current_user, FINANCE_VIEW_ROLES, FINANCE_EDIT_ROLES)
-    if payload.record_key not in queue.records:
-        raise HTTPException(404, "Follow-up unavailable. Refresh and try again.")
-    remarks = payload.remarks.strip()
-    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
-    statement = insert(FollowUpRemark).values(record_key=payload.record_key, remarks=remarks)
-    db.execute(statement.on_conflict_do_update(index_elements=["record_key"], set_={"remarks": remarks}))
-    from app.services.audit_service import log_audit_action
-    log_audit_action(db, action="UPDATE", entity_type="quotation_follow_up_remark", entity_id=payload.record_key,
-                     user_id=current_user.id, changes_summary=f"{payload.record_key}: {remarks}", commit=False)
-    db.commit()
-    return {"remarks": remarks}
 
 
 @router.put("/attention-dates")
@@ -715,7 +681,7 @@ def get_department_summary(
 
 REGISTER_FIELDS = {
     "quotations": (SyncQuotation, "quote_no quote_id quote_version project_name client_name selected_option_label active_option_index source_rounded_total source_tax_amount include_tax source_grand_total source_status approval_status"),
-    "enquiries": (SyncEnquiry, "sl_no project_name client_name designer_name linked_task_source_pk source_status quotation_number quotation_amount remarks"),
+    "enquiries": (SyncEnquiry, "sl_no project_name client_name designer_name linked_task_source_pk source_status workflow_history quotation_number quotation_amount remarks"),
     "designs": (SyncDesignTask, "title assignee_source_pk task_date priority source_status reason"),
     "complaints": (SyncComplaint, "sl_no client_name complaint_details rectified_by source_status"),
 }
@@ -738,7 +704,7 @@ def get_dashboard_production_jobs(
         db, page_size=None, date_from=date_from, date_to=date_to, compact=True,
     )
     scheduler = [
-        dict(row, status_group=map_sync_production_status(row["production_status"])) for row in rows
+        dict(row, status_group=map_sync_production_status(row["production_status"], row.get("current_workflow_status"))) for row in rows
     ]
     jobs = []
     for row in scheduler:
@@ -787,7 +753,7 @@ def get_operational_register(
         rows = read_original_production(date_from, date_to, workflow_only=workflow_only, offset=offset, limit=size + 1)
         return {
             "items": [
-                dict(row, source_pk=row["id"], status_group=map_sync_production_status(row["production_status"]))
+                dict(row, source_pk=row["id"], status_group=map_sync_production_status(row["production_status"], row.get("current_workflow_status")))
                 for row in rows[:size]
             ],
             "has_more": len(rows) > size,
@@ -801,6 +767,8 @@ def get_operational_register(
     for row in rows[:size]:
         item = {field: getattr(row, field) for field in fields.split()}
         item.update(id=row.source_pk, source_pk=row.source_pk)
+        if model is SyncEnquiry:
+            item["workflow_stage_statuses"] = {stage: value for stage in STAGES if (value := stage_status(row, stage))}
         if model is SyncDesignTask:
             item["assignee_name"] = names.get(row.assignee_source_pk)
         items.append(item)

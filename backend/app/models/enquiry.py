@@ -36,7 +36,6 @@ class Enquiry(Base, TimestampMixin, SoftDeleteMixin):
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     pending_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     lost_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    next_follow_up_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
     qualified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     converted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

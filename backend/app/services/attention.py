@@ -7,7 +7,7 @@ from fastapi import HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import String, text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Mapped, Session, mapped_column, joinedload, selectinload
+from sqlalchemy.orm import Mapped, Session, mapped_column, joinedload
 
 from app.core.config import get_settings
 from app.db.base import Base
@@ -15,7 +15,6 @@ from app.models.design import Design
 from app.models.enquiry import Enquiry
 from app.models.feedback import Feedback
 from app.models.production import ProductionSlot, WorkOrder
-from app.models.quotation import Quotation, QuotationFollowUp
 from app.services import audit_service
 from app.sync.mapper import parse_date, parse_datetime, SOURCE_SCHEDULER, SOURCE_QUOTATIONS
 from app.sync.mirror_readers import map_sync_design_status, map_sync_complaint_status, map_sync_production_status
@@ -51,12 +50,6 @@ class AttentionDate(Base):
     event_date: Mapped[date]
 
 
-class FollowUpRemark(Base):
-    __tablename__ = "quotation_follow_up_remarks"
-    record_key: Mapped[str] = mapped_column(String(180), primary_key=True)
-    remarks: Mapped[str] = mapped_column(String(2000))
-
-
 class ActionItem(BaseModel):
     key: str
     department_id: str
@@ -73,7 +66,6 @@ class ActionItem(BaseModel):
     priority: Literal["Critical", "High", "Upcoming"] | None = None
     date_label: str | None = None
     event_date: date | None = None
-    remarks: str = ""
     editable: bool = False
 
 
@@ -121,7 +113,7 @@ def source_rows(system, query):
 def department_for_record_key(record_key: str) -> str | None:
     if record_key.startswith(("approval:", "local-approval:")):
         return "designs"
-    if record_key.startswith(("follow:", "local-follow:", "handoff:")):
+    if record_key.startswith("handoff:"):
         return "quotations"
     if record_key.startswith("work-confirmed:"):
         return "accounts"
@@ -216,21 +208,12 @@ class Attention:
         self.add(key, "designs", "Customer approval pending", ref, due=due, level="High",
                  label="Approval requested", **fields)
 
-    def follow_up(self, key, ref, sent, scheduled, **fields):
-        activity = self.dates.get(key)
-        base = max(filter(None, (activity, sent)), default=None)
-        due = scheduled
-        if not due or (activity and activity >= due):
-            due = base + timedelta(days=self.settings.attention_follow_up_days) if base else None
-        self.add(key, "quotations", "Follow up with customer", ref, due=day_end(due), level="High",
-                 label="Last sent or contacted", **fields)
-
     def scheduler(self):
         try:
             enquiries = source_rows(SOURCE_SCHEDULER, """
                 SELECT id, sl_no, status, client_name, project_name, designer_name, linked_task_id,
-                       target_date, quotation_number, follow_up_date, job_card_date, linked_work_confirmed_id,
-                       job_card_no, updated_at, created_at
+                       target_date, quotation_number, job_card_date, linked_work_confirmed_id,
+                       job_card_no, updated_at, created_at, follow_up_date
                 FROM public.enquiries_register
             """)
             tasks = source_rows(SOURCE_SCHEDULER, """
@@ -270,12 +253,12 @@ class Attention:
             ref = f"ENQ-{row['sl_no'] or pk}"
             status = normalized(row["status"])
             fields = dict(client=row["client_name"], project=row["project_name"], status=row["status"], enquiry=pk)
-            if status in ("new", "enquiry", "details pending"):
+            if status in ("new", "enquiry", "details pending", "proposal", "reccee"):
                 last = parse_ist_datetime(row["updated_at"] or row["created_at"])
                 if last:
                     self.add(f"enquiry:{pk}", "enquiries", "Enquiry awaiting action", ref, level="High",
                              due=last + timedelta(hours=self.settings.attention_enquiry_hours), **fields)
-            elif status == "designing":
+            elif status in ("designing", "design - in progress"):
                 linked_task_id = row["linked_task_id"]
                 linked_task = tasks_by_id.get(linked_task_id) if linked_task_id is not None else None
                 if linked_task_id is not None:
@@ -289,32 +272,35 @@ class Attention:
                 if due is not None:
                     self.add(f"designing:{pk}", "designs", "Design deadline", ref,
                              owner=owner, due=due, **fields)
-            elif status == "design approval pending":
+            elif status in ("design approval pending", "design - approval pending"):
                 self.approval(f"approval:{pk}", ref, owner=row["designer_name"], **fields)
-            elif status in ("quote sent", "quote approval pending", "work confirmed"):
+            elif status in ("quote - approval pending", "quote approval pending"):
+                scheduled = parse_date(row.get("follow_up_date"))
+                due = day_end(scheduled) if scheduled else None
+                if due:
+                    self.add(f"quote-workflow:{pk}", "quotations", "Quote approval follow up", ref,
+                             due=due, level="High", **fields)
+            elif status in ("work confirmed", "quote - confirmed"):
                 number = normalized(row["quotation_number"])
                 quote = by_number.get(number, {})
                 fields["client"] = fields["client"] or quote.get("client_name")
                 fields["project"] = fields["project"] or quote.get("project_name")
                 if number:
                     ref += f" / {row['quotation_number']}"
-                if status == "work confirmed":
-                    job_id = str(row["linked_work_confirmed_id"] or "")
-                    enq_job_id = f"enquiry-{pk}"
-                    card = normalized(row["job_card_no"])
-                    confirmed = parse_date(row["job_card_date"])
-                    if (
-                        confirmed
-                        and job_id not in self.slots
-                        and enq_job_id not in self.slots
-                        and card not in self.scheduled_cards
-                        and job_id not in self.closed_jobs
-                        and enq_job_id not in self.closed_jobs
-                    ):
-                        self.add(f"handoff:{pk}", "quotations", "Hand off confirmed work", ref, level="High",
-                                 due=day_end(confirmed + timedelta(days=self.settings.attention_handoff_days)), **fields)
-                else:
-                    self.follow_up(f"follow:{pk}", ref, None, parse_date(row["follow_up_date"]), **fields)
+                job_id = str(row["linked_work_confirmed_id"] or "")
+                enq_job_id = f"enquiry-{pk}"
+                card = normalized(row["job_card_no"])
+                confirmed = parse_date(row["job_card_date"])
+                if (
+                    confirmed
+                    and job_id not in self.slots
+                    and enq_job_id not in self.slots
+                    and card not in self.scheduled_cards
+                    and job_id not in self.closed_jobs
+                    and enq_job_id not in self.closed_jobs
+                ):
+                    self.add(f"handoff:{pk}", "quotations", "Hand off confirmed work", ref, level="High",
+                             due=day_end(confirmed + timedelta(days=self.settings.attention_handoff_days)), **fields)
 
         for task in tasks:
             if task["id"] in linked or not task["deadline_at"] or map_sync_design_status(task["status"]) in ("Completed", "Cancelled", "Dropped"):
@@ -367,7 +353,7 @@ class Attention:
                 self.mark_unavailable("Designer Scheduler")
         for job in jobs:
             key = job["id"]
-            if map_sync_production_status(job["production_status"]) == "completed" or normalized(job["production_status"]) in ("cancelled", "dropped"):
+            if map_sync_production_status(job["production_status"], job.get("current_workflow_status")) == "completed" or normalized(job["production_status"]) in ("cancelled", "dropped"):
                 self.closed_jobs.add(key)
                 continue
             card = normalized(job["job_card_no"])
@@ -418,19 +404,6 @@ class Attention:
                      due=day_end(design.expected_completion_date), **fields)
             if normalized(design.status) in ("client review", "design approval pending") and normalized(design.approval_status) == "pending":
                 self.approval(f"local-approval:{design.id}", design.design_number, **fields)
-        quotes = self.db.query(Quotation).options(
-            joinedload(Quotation.customer), selectinload(Quotation.follow_ups).joinedload(QuotationFollowUp.assigned_employee)
-        ).filter_by(is_deleted=False)
-        for quote in quotes:
-            if normalized(quote.status) in ("converted", "rejected", "cancelled", "approved", "expired"):
-                continue
-            pending = [f for f in quote.follow_ups if not f.is_completed]
-            if not pending and (quote.follow_ups or not quote.sent_date):
-                continue
-            follow = min(pending, key=lambda f: f.next_follow_up_date or f.scheduled_date, default=None)
-            self.follow_up(f"local-follow:{quote.id}", quote.quotation_number, quote.sent_date,
-                           (follow.next_follow_up_date or follow.scheduled_date) if follow else None,
-                           client=quote.customer.name if quote.customer else "", status=quote.status, owner=name(follow.assigned_employee) if follow else "")
         for row in self.db.query(Feedback).options(joinedload(Feedback.customer)).filter_by(is_deleted=False, resolved_at=None):
             if normalized(row.complaints) and map_sync_complaint_status(row.status) != "Closed":
                 self.add(f"feedback:{row.id}", "feedback", "Unresolved complaint", row.submitted_job_card or str(row.id),

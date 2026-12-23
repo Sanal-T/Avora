@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   XCircle,
   Layers,
-  Clock,
   Factory,
   Loader2,
   Building,
@@ -63,7 +62,6 @@ export function QuotationBuilderPage() {
   const [status, setStatus] = useState<string>('Draft')
   const [version, setVersion] = useState<number>(1)
   const [validUntil, setValidUntil] = useState<string>('2026-12-15')
-  const [followUpDate, setFollowUpDate] = useState<string>('2026-11-30')
   const [overallDiscountRate, setOverallDiscountRate] = useState<number>(0)
   const [overallTaxRate, setOverallTaxRate] = useState<number>(18)
 
@@ -634,7 +632,7 @@ export function QuotationBuilderPage() {
           </Card>
         </div>
 
-        {/* Right 1 Col: Live Totals & Follow-up Scheduler */}
+        {/* Right 1 Col: Live Totals */}
         <div className="space-y-4">
           {/* Live Totals Card */}
           <Card className="p-5 space-y-4">
@@ -695,44 +693,6 @@ export function QuotationBuilderPage() {
             </div>
           </Card>
 
-          {/* Follow-up Scheduler */}
-          <Card className="p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <Clock className="size-4 text-primary" />
-              <h3 className="text-sm font-semibold text-foreground">Customer Follow-up</h3>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Schedule notification reminder to follow up on quotation acceptance.
-            </p>
-            <Input
-              type="date"
-              label="Next Follow-up Date"
-              value={followUpDate}
-              onChange={(e) => setFollowUpDate(e.target.value)}
-            />
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full"
-              onClick={async () => {
-                if (editId) {
-                  try {
-                    await quotationApi.addFollowUp(editId, {
-                      scheduled_date: followUpDate,
-                      notes: 'Scheduled call for commercial quotation review',
-                    })
-                    toast.success('Follow-up Logged', `Reminder set in PostgreSQL for ${followUpDate}`)
-                  } catch (e: any) {
-                    toast.error('Failed to log follow-up', e.message)
-                  }
-                } else {
-                  toast.success('Follow-up Scheduled', `Reminder set for ${followUpDate}`)
-                }
-              }}
-            >
-              Set Calendar Reminder
-            </Button>
-          </Card>
         </div>
       </div>
 

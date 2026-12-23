@@ -4,7 +4,7 @@ from app.models.customer import Customer, CustomerContact
 from app.models.project import Project, ProjectStatusHistory, ProjectMilestone
 from app.models.enquiry import Enquiry, EnquiryStatusHistory
 from app.models.design import Design, DesignVersion, DesignStatusHistory
-from app.models.quotation import Quotation, QuotationItem, QuotationRevision, QuotationFollowUp, QuotationStatusHistory
+from app.models.quotation import Quotation, QuotationItem, QuotationRevision, QuotationStatusHistory
 from app.models.production import WorkOrder, ProductionTask, ProductionUpdate, Installation, WorkOrderStatusHistory, ProductionSlot
 from app.models.accounts import AccountsRecord, Invoice, Payment
 from app.models.feedback import Feedback, FeedbackCategory
@@ -50,7 +50,6 @@ __all__ = [
     "Quotation",
     "QuotationItem",
     "QuotationRevision",
-    "QuotationFollowUp",
     "QuotationStatusHistory",
     "WorkOrder",
     "ProductionTask",

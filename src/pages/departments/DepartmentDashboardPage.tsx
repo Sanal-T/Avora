@@ -1,3 +1,4 @@
+import { WorkflowStageRegister } from './WorkflowStageRegister'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -29,6 +30,7 @@ import {
   quotationApi,
   productionApi,
   schedulerEnquiryUrl,
+  isConfirmedWorkflow, isSentQuotation, isDroppedWorkflow,
   feedbackApi,
   filesApi,
   type ConfirmedProductionRecord,
@@ -36,7 +38,7 @@ import {
   type QuotationEnquiry,
 } from '../../lib/api'
 import { getCachedData, invalidateCache, setCachedData } from '../../lib/cache'
-import { getAttentionDates, saveAttentionDate, saveFollowUpRemarks, type ApiActionItem } from '../../data/dashboardApi'
+import { getAttentionDates, saveAttentionDate, type ApiActionItem } from '../../data/dashboardApi'
 import { toast } from '../../lib/toast'
 
 interface DashboardRecord {
@@ -142,9 +144,9 @@ export function DepartmentDashboardPage({
   const [serverTotal, setServerTotal] = useState(initialRecords?.total)
   const [records, setRecords] = useState<DashboardRecord[]>(initialRecords?.records || [])
   const [rawQuotations, setRawQuotations] = useState<Quotation[]>(initialRecords?.rawQuotations || [])
-  const [quotationTab, setQuotationTab] = useState<'overview' | 'follow_up' | 'sent_to_production' | 'sent_to_customer'>(() => {
+  const [quotationTab, setQuotationTab] = useState<'overview' | 'sent_to_production' | 'sent_to_customer' | 'follow_up'>(() => {
     const t = searchParams.get('tab')
-    return t === 'follow_up' || t === 'sent_to_production' || t === 'sent_to_customer' ? t : 'overview'
+    return t === 'sent_to_production' || t === 'sent_to_customer' || t === 'follow_up' ? t : 'overview'
   })
   const [productionEnquiries, setProductionEnquiries] = useState<ConfirmedProductionRecord[]>([])
   const [loadingProductionEnquiries, setLoadingProductionEnquiries] = useState(false)
@@ -162,7 +164,7 @@ export function DepartmentDashboardPage({
   const [rawProduction, setRawProduction] = useState<any[]>(initialRecords?.rawProduction || [])
   const designTab = searchParams.get('tab') === 'dropped' ? 'dropped' : 'overview'
   const showDroppedDesigns = departmentId === 'designs' && designTab === 'dropped'
-  const productionTab = searchParams.get('tab') === 'calendar' ? 'calendar' : 'overview'
+  const productionTab = searchParams.get('tab') === 'calendar' ? 'calendar' : searchParams.get('tab') === 'installation' ? 'installation' : 'overview'
   const [scheduleDate, setScheduleDate] = useState('')
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date())
   const showProductionCalendar = departmentId === 'production' && productionTab === 'calendar'
@@ -181,7 +183,6 @@ export function DepartmentDashboardPage({
     ? (customerLoadState === 'error' ? 'Could not load Work Confirmed enquiries.' : null)
     : registerError
   const [refreshTrigger, setRefreshTrigger] = useState(0)
-  const [attentionMessage, setAttentionMessage] = useState('Loading follow-ups…')
   const [attentionDates, setAttentionDates] = useState<ApiActionItem[]>([])
   const [savingAttentionKey, setSavingAttentionKey] = useState<string | null>(null)
   const handledRefreshRef = useRef(0)
@@ -193,28 +194,25 @@ export function DepartmentDashboardPage({
       setPage(1)
     }
     const t = searchParams.get('tab')
-    if (departmentId === 'quotations' && (t === 'overview' || t === 'follow_up' || t === 'sent_to_production' || t === 'sent_to_customer')) {
+    if (departmentId === 'quotations' && (t === 'overview' || t === 'sent_to_production' || t === 'sent_to_customer')) {
       setQuotationTab(t)
     }
   }, [searchParams, departmentId])
 
   useEffect(() => {
-    if (departmentId !== 'designs' && departmentId !== 'quotations') {
+    if (departmentId !== 'designs') {
       setAttentionDates([])
       return
     }
     const controller = new AbortController()
-    setAttentionMessage('Loading follow-ups…')
     getAttentionDates({ department: departmentId, signal: controller.signal })
       .then((res) => {
         if (controller.signal.aborted) return
         setAttentionDates(res.items)
-        setAttentionMessage(res.unavailable_sources?.length ? 'Some follow-up sources are unavailable.' : '')
       })
       .catch(() => {
         if (controller.signal.aborted) return
         setAttentionDates([])
-        setAttentionMessage('Unable to load follow-ups. Try Refresh.')
       })
     return () => controller.abort()
   }, [departmentId, refreshTrigger])
@@ -271,10 +269,8 @@ export function DepartmentDashboardPage({
         const confirmed: DashboardRecord[] = []
         const sent: QuotationEnquiry[] = []
         for (const item of items) {
-          if (item.source_status?.trim().toLowerCase() !== 'work confirmed') {
-            sent.push(item)
-            continue
-          }
+          if (isSentQuotation(item)) sent.push(item)
+          if (!isConfirmedWorkflow(item.source_status)) continue
           confirmed.push({
             id: item.id,
             code: item.quotation_number?.trim() || `ENQ-${item.sl_no ?? item.id}`,
@@ -283,7 +279,7 @@ export function DepartmentDashboardPage({
             subtitle: item.remarks?.trim() || undefined,
             budget: item.quotation_amount == null ? undefined : `₹${Number(item.quotation_amount).toLocaleString('en-IN')}`,
             status: 'converted',
-            sourceStatus: item.source_status,
+            sourceStatus: item.source_status || undefined,
             schedulerLink: schedulerEnquiryUrl(item.id),
           })
         }
@@ -308,7 +304,7 @@ export function DepartmentDashboardPage({
       .then((items) => {
         if (active) {
           setProductionEnquiries(items.filter((item) =>
-            item.enquiry_id && ['production', 'under production'].includes(item.production_status?.trim().toLowerCase() || ''),
+            Boolean(item.enquiry_id),
           ))
         }
       })
@@ -329,7 +325,7 @@ export function DepartmentDashboardPage({
         reference: item.quotation_number?.trim() || `ENQ-${item.sl_no ?? item.id}`,
         customerProject: [item.client_name?.trim(), item.project_name?.trim()].filter(Boolean).join(' / ') || '—',
         amount: item.quotation_amount,
-        status: item.source_status?.trim() || 'Sent to Costumer',
+        status: item.source_status?.trim() || 'Sent to Customer',
       }))
     }
     if (!showSentToProduction) return []
@@ -429,7 +425,7 @@ export function DepartmentDashboardPage({
           const s = (e.status || '').toLowerCase()
           if (s.includes('qualif')) uiStatus = 'qualified'
           else if (s.includes('convert')) uiStatus = 'converted'
-          else if (e.source_status?.trim().toLowerCase() === 'dropped') uiStatus = 'dropped'
+          else if (isDroppedWorkflow(e.source_status)) uiStatus = 'dropped'
           else if (s.includes('reject') || s.includes('cancel')) uiStatus = 'rejected'
 
           return {
@@ -439,6 +435,7 @@ export function DepartmentDashboardPage({
             subtitle: e.requirement_summary || e.customer_name || 'Commercial Enquiry',
             dropReason: uiStatus === 'dropped' ? e.drop_reason || undefined : undefined,
             status: uiStatus,
+            sourceStatus: e.source_status || undefined,
             date: (e.created_at || '').slice(0, 10),
             budget: e.estimated_budget
               ? `₹${Number(e.estimated_budget).toLocaleString('en-IN')}`
@@ -471,6 +468,7 @@ export function DepartmentDashboardPage({
             siteLocation: d.site_location || '-',
             approvalStatus: d.approval_status || 'Pending',
             link: d.source_enquiry_id ? undefined : `/designs/${d.id}`,
+            sourceStatus: d.source_status || undefined,
             schedulerLink: d.source_enquiry_id ? schedulerEnquiryUrl(d.source_enquiry_id) : undefined,
           }
         })
@@ -841,7 +839,7 @@ export function DepartmentDashboardPage({
             { id: 'overview', label: 'Quotations Management' },
             { id: 'follow_up', label: 'Follow Up' },
             { id: 'sent_to_production', label: 'Sent to Production' },
-            { id: 'sent_to_customer', label: 'Sent to Costumer' },
+            { id: 'sent_to_customer', label: 'Sent to Customer' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -865,11 +863,12 @@ export function DepartmentDashboardPage({
           {[
             { id: 'overview', label: 'Production Management' },
             { id: 'calendar', label: 'Production Calendar' },
+            { id: 'installation', label: 'Installation' },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setSearchParams(tab.id === 'calendar' ? { tab: 'calendar' } : {})}
+              onClick={() => setSearchParams(tab.id === 'overview' ? {} : { tab: tab.id })}
               className={cn(
                 'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer',
                 productionTab === tab.id
@@ -908,7 +907,21 @@ export function DepartmentDashboardPage({
         </div>
       )}
 
-      {showDroppedDesigns ? (
+      {departmentId === 'enquiries' && <div className="flex gap-2" aria-label="Workflow filters">
+        {['proposal', 'reccee'].map(stage => <Button key={stage} size="sm" variant={selectedFilter === stage ? 'primary' : 'outline'}
+          onClick={() => { setPage(1); setSelectedFilter(selectedFilter === stage ? 'all' : stage) }}>
+          {stage === 'proposal' ? 'Proposal' : 'Reccee'}
+        </Button>)}
+      </div>}
+      {departmentId === 'quotations' && quotationTab === 'overview' && <WorkflowStageRegister title="Estimation and quotation workflow"
+        stages="estimation,quotation,quote" dateFrom={dateFrom} dateTo={dateTo} refresh={refreshTrigger} />}
+      {departmentId === 'feedback' && feedbackTab === 'all' && <WorkflowStageRegister title="Feedback workflow"
+        stages="feedback" dateFrom={dateFrom} dateTo={dateTo} refresh={refreshTrigger} />}
+      {departmentId === 'production' && productionTab === 'installation' ? (
+        <WorkflowStageRegister title="Installation" stages="installation" dateFrom={dateFrom} dateTo={dateTo} refresh={refreshTrigger} />
+      ) : departmentId === 'quotations' && quotationTab === 'follow_up' ? (
+        <WorkflowStageRegister title="Quote follow up" stages="quote" filter="follow-up" dateFrom={dateFrom} dateTo={dateTo} refresh={refreshTrigger} />
+      ) : showDroppedDesigns ? (
         <Card className="p-5 space-y-4 border-danger/40 bg-gradient-to-br from-danger-soft/25 via-card to-card">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-danger/20 pb-3">
             <div className="flex items-start gap-3">
@@ -1315,16 +1328,10 @@ export function DepartmentDashboardPage({
           </div>
           {recordsPager}
         </Card>
-      ) : departmentId === 'quotations' && quotationTab === 'follow_up' ? (
-        attentionDates.length === 0 && (
-          <Card className="p-5 text-xs text-muted-foreground">
-            {attentionMessage || 'No quotation follow-ups available.'}
-          </Card>
-        )
       ) : showSentToProduction || showSentToCustomer ? (
         <Card className="p-5 space-y-4">
           {showSentToCustomer ? (
-            <h3 className="text-sm font-semibold text-foreground">Sent to Costumer</h3>
+            <h3 className="text-sm font-semibold text-foreground">Sent to Customer</h3>
           ) : <div>
             <h3 className="text-sm font-semibold text-foreground">Sent to Production</h3>
             <p className="text-xs text-muted-foreground">
@@ -1655,6 +1662,7 @@ export function DepartmentDashboardPage({
                       )}
                       <td className="py-2.5 pl-3 whitespace-nowrap" title={rec.sourceStatus}>
                         <StatusBadge department={departmentId} status={rec.status} />
+                        {rec.sourceStatus && <div className="text-[11px] text-muted-foreground mt-1">{rec.sourceStatus}</div>}
                       </td>
                     </tr>
                   ))
@@ -1669,16 +1677,14 @@ export function DepartmentDashboardPage({
         </>
       )}
 
-      {((departmentId === 'designs' && !showDroppedDesigns) || (departmentId === 'quotations' && (quotationTab === 'overview' || quotationTab === 'follow_up'))) && attentionDates.length > 0 && (
+      {departmentId === 'designs' && !showDroppedDesigns && attentionDates.length > 0 && (
         <Card className="p-5 space-y-3">
           <div>
             <h3 className="text-sm font-semibold text-foreground">
-              {departmentId === 'designs' ? 'Design Customer Approval Dates' : 'Quotation Follow-Ups'}
+              Design Customer Approval Dates
             </h3>
             <p className="text-xs text-muted-foreground">
-              {departmentId === 'designs'
-                ? 'Records awaiting customer design approval. Authorised staff can record when approval was requested.'
-                : 'Record the last contact date and save remarks for each follow-up.'}
+              Records awaiting customer design approval. Authorised staff can record when approval was requested.
             </p>
           </div>
           <div className="overflow-x-auto">
@@ -1691,7 +1697,6 @@ export function DepartmentDashboardPage({
                   <th className="py-2 pl-3 font-semibold whitespace-nowrap">
                     {attentionDates[0]?.date_label || 'Activity date'}
                   </th>
-                  {departmentId === 'quotations' && <th className="py-2 px-3 font-semibold w-[28%]">Remarks</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -1728,13 +1733,6 @@ export function DepartmentDashboardPage({
                         className="h-7 rounded border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60"
                       />
                     </td>
-                    {departmentId === 'quotations' && (
-                      <td className="py-2 px-3">
-                        <FollowUpRemarks item={item} onSaved={(remarks) =>
-                          setAttentionDates((rows) => rows.map((row) => row.key === item.key ? { ...row, remarks } : row))
-                        } />
-                      </td>
-                    )}
                   </tr>
                 ))}
               </tbody>
@@ -1743,46 +1741,5 @@ export function DepartmentDashboardPage({
         </Card>
       )}
     </PageContainer>
-  )
-}
-
-function FollowUpRemarks({ item, onSaved }: { item: ApiActionItem; onSaved: (remarks: string) => void }) {
-  const [draft, setDraft] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const saved = item.remarks || ''
-
-  async function save() {
-    if (draft === null || saving) return
-    setSaving(true)
-    try {
-      const result = await saveFollowUpRemarks(item.key, draft)
-      onSaved(result.remarks)
-      setDraft(null)
-      toast.success('Remarks saved', item.reference)
-    } catch (error) {
-      toast.error('Could not save remarks', error instanceof Error ? error.message : 'Try again.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <div className="flex min-w-56 items-center gap-2">
-      <textarea
-        aria-label={`Remarks for ${item.reference}`}
-        placeholder="Add remarks"
-        rows={2}
-        maxLength={2000}
-        className="min-w-0 flex-1 resize-y rounded border border-border bg-background px-2 py-1 text-xs focus:ring-1 focus:ring-primary"
-        disabled={!item.editable || saving}
-        value={draft ?? saved}
-        onChange={(event) => setDraft(event.target.value === saved ? null : event.target.value)}
-      />
-      {draft !== null && (
-        <Button size="sm" variant="outline" disabled={saving} onClick={save}>
-          {saving ? 'Saving…' : 'Save'}
-        </Button>
-      )}
-    </div>
   )
 }

@@ -17,7 +17,7 @@ export type RangeKey = '7d' | '30d' | 'month' | 'all'
 const baseDepartments: Department[] = [
   { id: 'enquiries', name: 'Enquiries', icon: '◌', accent: 'blue', primary: '0', primaryLabel: 'Total enquiries', metrics: [], description: 'Track new customer opportunities and conversion progress.', trend: '' },
   { id: 'designs', name: 'Designs', icon: '✦', accent: 'violet', primary: '0', primaryLabel: 'Total designs', metrics: [], description: 'Follow design proposals, assignments, and completion.', trend: '' },
-  { id: 'quotations', name: 'Quotations', icon: '▤', accent: 'orange', primary: '₹0', primaryLabel: 'Quotation value', metrics: [], description: 'Manage follow-ups, approvals, and production handover.', trend: '' },
+  { id: 'quotations', name: 'Quotations', icon: '▤', accent: 'orange', primary: '₹0', primaryLabel: 'Quotation value', metrics: [], description: 'Manage approvals and production handover.', trend: '' },
   { id: 'production', name: 'Production', icon: '▧', accent: 'teal', primary: '0', primaryLabel: 'Work orders', metrics: [], description: 'Monitor schedules, production progress, and installation.', trend: '' },
   { id: 'feedback', name: 'Feedback', icon: '♡', accent: 'rose', primary: '0', primaryLabel: 'Feedback records', metrics: [], description: 'Review customer sentiment and close feedback requests.', trend: '' },
 ]

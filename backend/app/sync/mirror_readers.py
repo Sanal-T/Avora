@@ -16,6 +16,7 @@ from app.sync.source_readers import original_staff_names, read_original_producti
 from app.sync.mapper import parse_date, parse_decimal
 from uuid import uuid5
 from app.sync.quotation_details import option_view, quotation_sections, records
+from app.sync.workflow import normalize_status, stage_of, is_confirmed, is_dropped, design_history_status, stage_status, STAGES
 from app.schemas.design import DesignRead
 from app.schemas.enquiry import EnquiryRead
 from app.schemas.feedback import FeedbackRead
@@ -32,10 +33,12 @@ def _dt_range_bounds(date_from: date | None, date_to: date | None) -> tuple[date
 
 
 def map_sync_enquiry_status(raw_status: str | None) -> str:
-    s = (raw_status or "").strip().lower()
-    if s in {"confirmed", "completed", "converted", "approved", "job card", "work confirmed", "production", "under production"}:
+    s = normalize_status(raw_status)
+    if is_confirmed(s) or s in {"confirmed", "completed", "converted", "approved", "job card"}:
         return "Converted"
-    if s in {"designing", "qualified", "quoted", "quote requested", "in progress"}:
+    if is_dropped(s):
+        return "Rejected"
+    if stage_of(s) in {"proposal", "reccee", "design", "estimation", "quotation", "quote"} or s in {"qualified", "quoted", "quote requested", "in progress"}:
         return "Qualified"
     if s in {"rejected", "cancelled", "lost", "dropped"}:
         return "Rejected"
@@ -145,12 +148,15 @@ def list_sync_enquiries_as_read(
                 requirement_summary=r.project_name or f"Enquiry #{r.sl_no or r.source_pk}",
                 estimated_budget=r.quotation_amount,
                 priority=(r.priority or "Medium").title(),
-                next_follow_up_date=r.target_date,
                 remarks=r.remarks,
                 enquiry_number=f"ENQ-{r.sl_no or r.source_pk}",
                 status=mapped_status,
                 source_status=r.source_status,
-                drop_reason=((r.drop_reason or "").strip() or None) if (r.source_status or "").strip().lower() == "dropped" else None,
+                workflow_history=r.workflow_history or [],
+                workflow_stage_statuses={stage: value for stage in STAGES if (value := stage_status(r, stage))},
+                workflow_review_required=bool(r.workflow_review_required),
+                scheduler_work_id=r.linked_work_confirmed_source_pk,
+                drop_reason=((r.drop_reason or "").strip() or None) if is_dropped(r.source_status) else None,
                 is_read_only=True,
                 source_system=r.source_system,
                 created_at=ts,
@@ -165,20 +171,39 @@ def list_sync_enquiries_as_read(
 
 
 def _read_designing_enquiries(db: Session, date_from: date | None, date_to: date | None) -> list[SyncEnquiry]:
-    return read_original_rows(db, SyncEnquiry, date_from, date_to, records=True, source_status="designing")
+    if uses_original_databases(db):
+        rows = read_original_rows(db, SyncEnquiry, date_from, date_to, records=True)
+    else:
+        q = db.query(SyncEnquiry).filter(SyncEnquiry.is_deleted.is_(False))
+        if date_from:
+            q = q.filter(func.coalesce(SyncEnquiry.start_date, func.date(SyncEnquiry.last_synced_at)) >= date_from)
+        if date_to:
+            q = q.filter(func.coalesce(SyncEnquiry.start_date, func.date(SyncEnquiry.last_synced_at)) <= date_to)
+        rows = q.all()
+    return [row for row in rows if design_history_status(row)]
 
 
 def _is_design_stage_enquiry(enquiry: SyncEnquiry) -> bool:
     return bool((enquiry.designer_name or "").strip() or enquiry.linked_task_source_pk or enquiry.design_assigned_date)
 
 
+def _was_legacy_design_drop(row: SyncEnquiry) -> bool:
+    if not _is_design_stage_enquiry(row):
+        return False
+    if (row.source_status or "").strip().lower() == "dropped":
+        return True
+    return not design_history_status(row) and any(
+        (event.get("to_status") or "").strip().lower() == "dropped"
+        for event in row.workflow_history or []
+    )
+
+
 def _read_dropped_design_enquiries(db: Session, date_from: date | None, date_to: date | None) -> list[SyncEnquiry]:
     if uses_original_databases(db):
         rows = read_original_rows(db, SyncEnquiry, date_from, date_to, records=True, source_status="dropped")
-        return [row for row in rows if _is_design_stage_enquiry(row)]
+        return [row for row in rows if _was_legacy_design_drop(row)]
     q = db.query(SyncEnquiry).filter(
         SyncEnquiry.is_deleted.is_(False),
-        func.lower(func.trim(SyncEnquiry.source_status)) == "dropped",
         or_(
             SyncEnquiry.designer_name.isnot(None),
             SyncEnquiry.linked_task_source_pk.isnot(None),
@@ -189,7 +214,7 @@ def _read_dropped_design_enquiries(db: Session, date_from: date | None, date_to:
         q = q.filter(func.coalesce(SyncEnquiry.start_date, func.date(SyncEnquiry.last_synced_at)) >= date_from)
     if date_to:
         q = q.filter(func.coalesce(SyncEnquiry.start_date, func.date(SyncEnquiry.last_synced_at)) <= date_to)
-    return [row for row in q.all() if _is_design_stage_enquiry(row)]
+    return [row for row in q.all() if _was_legacy_design_drop(row)]
 
 
 def get_sync_design_counts(
@@ -197,8 +222,8 @@ def get_sync_design_counts(
 ) -> dict[str, int]:
     designing: list[SyncEnquiry] = []
     dropped_enquiries = _read_dropped_design_enquiries(db, date_from, date_to)
+    designing = _read_designing_enquiries(db, date_from, date_to)
     if uses_original_databases(db):
-        designing = _read_designing_enquiries(db, date_from, date_to)
         linked_tasks = {
             enquiry.linked_task_source_pk
             for enquiry in [*designing, *dropped_enquiries]
@@ -207,7 +232,7 @@ def get_sync_design_counts(
         rows = read_original_rows(db, SyncDesignTask, date_from, date_to)
         rows = [task for task in rows if task.source_pk not in linked_tasks]
     else:
-        linked_tasks = {enquiry.linked_task_source_pk for enquiry in dropped_enquiries if enquiry.linked_task_source_pk}
+        linked_tasks = {enquiry.linked_task_source_pk for enquiry in [*designing, *dropped_enquiries] if enquiry.linked_task_source_pk}
         q = db.query(SyncDesignTask).filter(SyncDesignTask.is_deleted.is_(False), SyncDesignTask.is_break.is_(False))
         if date_from:
             q = q.filter(func.coalesce(SyncDesignTask.task_date, func.date(SyncDesignTask.last_synced_at)) >= date_from)
@@ -218,12 +243,14 @@ def get_sync_design_counts(
     counts = {
         "total": len(rows) + len(designing) + len(dropped_enquiries),
         "pending": 0,
-        "in_progress": len(designing),
-        "completed": 0,
+        "in_progress": sum(design_history_status(row) == "In Progress" for row in designing),
+        "completed": sum(design_history_status(row) == "Completed" for row in designing),
         "dropped": len(dropped_enquiries),
         "overdue": 0,
     }
     for enquiry in designing:
+        if design_history_status(enquiry) != "In Progress":
+            continue
         due = parse_date(enquiry.target_date)
         if due and due < now_utc.date():
             counts["overdue"] += 1
@@ -256,9 +283,8 @@ def list_sync_designs_as_read(
     normalized_status_filter = (status_filter or "").strip().lower()
     if not normalized_status_filter or normalized_status_filter == "dropped":
         dropped_enquiries = _read_dropped_design_enquiries(db, date_from, date_to)
+    designing = _read_designing_enquiries(db, date_from, date_to)
     if uses_original_databases(db):
-        if not normalized_status_filter or normalized_status_filter in {"in progress", "designing"}:
-            designing = _read_designing_enquiries(db, date_from, date_to)
         linked_tasks = {
             enquiry.linked_task_source_pk
             for enquiry in [*designing, *dropped_enquiries]
@@ -279,7 +305,7 @@ def list_sync_designs_as_read(
         task_by_pk = {task.source_pk: task for task in all_task_rows}
         rows = [task for task in all_task_rows if task.source_pk not in linked_tasks]
     else:
-        linked_tasks = {enquiry.linked_task_source_pk for enquiry in dropped_enquiries if enquiry.linked_task_source_pk}
+        linked_tasks = {enquiry.linked_task_source_pk for enquiry in [*designing, *dropped_enquiries] if enquiry.linked_task_source_pk}
         q = db.query(SyncDesignTask).filter(SyncDesignTask.is_deleted.is_(False), SyncDesignTask.is_break.is_(False))
         if date_from:
             q = q.filter(func.coalesce(SyncDesignTask.task_date, func.date(SyncDesignTask.last_synced_at)) >= date_from)
@@ -297,9 +323,14 @@ def list_sync_designs_as_read(
         task_by_pk = {task.source_pk: task for task in all_task_rows}
         rows = [task for task in all_task_rows if task.source_pk not in linked_tasks]
     out: list[DesignRead] = []
-    if not normalized_status_filter or normalized_status_filter in {"in progress", "designing"}:
+    if not normalized_status_filter or normalized_status_filter in {"in progress", "designing", "completed"}:
         term = (search or "").strip().lower()
         for enquiry in designing:
+            mapped_design = design_history_status(enquiry)
+            if normalized_status_filter in {"in progress", "designing"} and mapped_design != "In Progress":
+                continue
+            if normalized_status_filter == "completed" and mapped_design != "Completed":
+                continue
             number = f"ENQ-{enquiry.sl_no or enquiry.source_pk}"
             title = enquiry.project_name or enquiry.client_name or number
             if term and not any(term in (value or "").lower() for value in (
@@ -316,7 +347,9 @@ def list_sync_designs_as_read(
                 description=enquiry.remarks,
                 site_location=enquiry.site_location,
                 priority=(enquiry.priority or "Medium").title(),
-                status="In Progress",
+                status=mapped_design,
+                source_status=stage_status(enquiry, "design"),
+                approval_status="Approved" if mapped_design == "Completed" else "Pending",
                 is_read_only=True,
                 source_system=enquiry.source_system,
                 expected_completion_date=parse_date(enquiry.target_date),
@@ -539,22 +572,23 @@ def list_sync_quotations_as_read(
                 customer_company=r.place,
                 items=items,
                 revisions=[],
-                follow_ups=[],
                 has_work_order=False,
             )
         )
     return out
 
 
-def map_sync_production_status(raw_status: str | None) -> str:
-    return "completed" if (raw_status or "").strip().lower() in {"completed", "delivered", "closed"} else "active"
+def map_sync_production_status(raw_status: str | None, current_workflow_status: str | None = None) -> str:
+    if current_workflow_status and (stage_of(current_workflow_status) in {"installation", "billing", "payment", "feedback"} or normalize_status(current_workflow_status) == "completed"):
+        return "completed"
+    return "completed" if normalize_status(raw_status) in {"production - completed", "completed", "delivered", "closed"} else "active"
 
 
 def get_sync_production_counts(
     db: Session, date_from: date | None = None, date_to: date | None = None
 ) -> dict[str, int]:
     if uses_original_databases(db):
-        statuses = [row["production_status"] for row in read_original_production(date_from, date_to)]
+        statuses = [map_sync_production_status(row["production_status"], row.get("current_workflow_status")) for row in read_original_production(date_from, date_to)]
     else:
         q = db.query(SyncWorkConfirmed).filter(SyncWorkConfirmed.is_deleted.is_(False))
         if date_from:

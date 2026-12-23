@@ -6,17 +6,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 from fastapi import HTTPException, status
 
-from app.models.auth import Employee
 from app.models.customer import Customer
 from app.models.production import WorkOrder, WorkOrderStatusHistory
 from app.models.project import ProjectStatusHistory
-from app.models.quotation import Quotation, QuotationFollowUp, QuotationItem, QuotationRevision, QuotationStatusHistory
+from app.models.quotation import Quotation, QuotationItem, QuotationRevision, QuotationStatusHistory
 from app.services import audit_service, project_service
 from app.sync.mirror_readers import get_sync_quotation_stats, list_sync_quotations_as_read
 from app.schemas.quotation import (
     QuotationCreate,
-    QuotationFollowUpCreate,
-    QuotationFollowUpRead,
     QuotationItemCreate,
     QuotationItemRead,
     QuotationRead,
@@ -66,7 +63,6 @@ def calculate_quotation_totals(items: list[QuotationItemCreate] | list[Quotation
 def _to_quotation_read(
     quotation: Quotation,
     include_details: bool = True,
-    include_follow_ups: bool = True,
 ) -> QuotationRead:
     item_reads = (
         [
@@ -100,29 +96,6 @@ def _to_quotation_read(
         if include_details
         else []
     )
-    follow_reads = (
-        [
-            QuotationFollowUpRead(
-                id=f.id,
-                scheduled_date=f.scheduled_date,
-                notes=f.notes,
-                outcome=f.outcome,
-                assigned_employee_id=f.assigned_employee_id,
-                contacted_person=f.contacted_person,
-                company=f.company,
-                contact_method=f.contact_method,
-                customer_response=f.customer_response,
-                next_follow_up_date=f.next_follow_up_date,
-                is_completed=f.is_completed,
-                completed_date=f.completed_date,
-                created_at=f.created_at,
-                assigned_employee_name=f"{f.assigned_employee.first_name} {f.assigned_employee.last_name}" if f.assigned_employee else None,
-            )
-            for f in quotation.follow_ups
-        ]
-        if (include_details or include_follow_ups)
-        else []
-    )
     return QuotationRead(
         id=quotation.id,
         quotation_number=quotation.quotation_number,
@@ -152,7 +125,6 @@ def _to_quotation_read(
         customer_company=quotation.customer.company_name if quotation.customer else None,
         items=item_reads,
         revisions=rev_reads,
-        follow_ups=follow_reads,
         has_work_order=quotation.work_order is not None,
     )
 
@@ -167,7 +139,6 @@ def list_quotations(
     date_from: date | None = None,
     date_to: date | None = None,
     compact: bool = False,
-    include_follow_ups: bool = False,
 ) -> tuple[int, list[QuotationRead]]:
     query = db.query(Quotation).filter(Quotation.is_deleted == False)
     if status_filter:
@@ -195,11 +166,8 @@ def list_quotations(
             [
                 selectinload(Quotation.items),
                 selectinload(Quotation.revisions),
-                selectinload(Quotation.follow_ups).joinedload(QuotationFollowUp.assigned_employee),
             ]
         )
-    elif include_follow_ups:
-        options.append(selectinload(Quotation.follow_ups).joinedload(QuotationFollowUp.assigned_employee))
 
     native_items = (
         query.options(*options)
@@ -210,7 +178,6 @@ def list_quotations(
         _to_quotation_read(
             item,
             include_details=not compact,
-            include_follow_ups=(not compact) or include_follow_ups,
         )
         for item in native_items
     ]
@@ -244,7 +211,6 @@ def get_quotation(db: Session, quotation_id: uuid.UUID, *, for_update: bool = Fa
             joinedload(Quotation.work_order),
             selectinload(Quotation.items),
             selectinload(Quotation.revisions),
-            selectinload(Quotation.follow_ups).joinedload(QuotationFollowUp.assigned_employee),
         )
         .filter(Quotation.id == quotation_id, Quotation.is_deleted == False)
     )
@@ -624,27 +590,6 @@ def convert_quotation_to_work_order(db: Session, quotation_id: uuid.UUID, user_i
         raise
 
 
-def add_follow_up(db: Session, quotation_id: uuid.UUID, data: QuotationFollowUpCreate, user_id: uuid.UUID | None = None) -> QuotationRead:
-    quotation = get_quotation(db, quotation_id)
-    follow_up = QuotationFollowUp(
-        quotation_id=quotation.id,
-        scheduled_date=data.scheduled_date,
-        notes=data.notes,
-        outcome=data.outcome,
-        assigned_employee_id=data.assigned_employee_id,
-        contacted_person=data.contacted_person,
-        company=data.company,
-        contact_method=data.contact_method,
-        customer_response=data.customer_response,
-        next_follow_up_date=data.next_follow_up_date,
-        is_completed=False,
-    )
-    db.add(follow_up)
-    db.commit()
-    db.refresh(quotation)
-    return _to_quotation_read(quotation)
-
-
 def get_quotation_summary(db: Session, date_from: date | None = None, date_to: date | None = None) -> QuotationSummaryResponse:
     query = db.query(Quotation).filter(Quotation.is_deleted == False)
     if date_from:
@@ -669,13 +614,6 @@ def get_quotation_summary(db: Session, date_from: date | None = None, date_to: d
     pending_count = (total_stats[4] if total_stats else 0) + sync_stats["pending_count"]
     converted_count = total_stats[5] if total_stats else 0
 
-    pending_follow_ups = (
-        db.query(func.count(QuotationFollowUp.id))
-        .join(Quotation, QuotationFollowUp.quotation_id == Quotation.id)
-        .filter(Quotation.is_deleted == False, QuotationFollowUp.is_completed == False)
-        .scalar() or 0
-    )
-
     return QuotationSummaryResponse(
         total_quotations=total_count,
         total_value=total_val,
@@ -683,5 +621,4 @@ def get_quotation_summary(db: Session, date_from: date | None = None, date_to: d
         approved_value=approved_val,
         pending_quotations=pending_count,
         converted_quotations=converted_count,
-        pending_follow_ups=pending_follow_ups,
     )

@@ -241,8 +241,19 @@ export interface EnquiryStatusHistory {
   changed_by_name: string | null
 }
 
+export interface SchedulerWorkflowEvent {
+  from_status: string | null
+  to_status: string
+  created_at?: string | null
+  notes?: string | null
+}
+
 export interface Enquiry {
   source_status?: string | null
+  workflow_history?: SchedulerWorkflowEvent[]
+  workflow_stage_statuses?: Record<string, string>
+  workflow_review_required?: boolean
+  scheduler_work_id?: string | null
   drop_reason?: string | null
   is_read_only?: boolean
   id: string
@@ -283,11 +294,29 @@ export interface QuotationEnquiry {
   id: string
   sl_no: number | null
   source_status: string | null
+  workflow_stage_statuses?: Record<string, string>
   client_name: string | null
   project_name: string | null
   quotation_number?: string | null
   quotation_amount?: number | string | null
   remarks?: string | null
+}
+
+export function isConfirmedWorkflow(status?: string | null) {
+  const value = status?.trim().toLowerCase() || ''
+  return value === 'work confirmed' || value === 'quote - confirmed' || /^(production|installation|billing|payment|feedback)( - |$)/.test(value)
+}
+
+export function isSentQuotation(item: QuotationEnquiry) {
+  const current = item.source_status?.trim().toLowerCase() || ''
+  const quotation = item.workflow_stage_statuses?.quotation?.toLowerCase() || current
+  const quote = item.workflow_stage_statuses?.quote?.toLowerCase() || current
+  return ['quotation - send', 'quote sent', 'sent to client', 'sent to costumer', 'sent to customer'].includes(quotation)
+    || ['quote - approval pending', 'quote approval pending'].includes(quote)
+}
+
+export function isDroppedWorkflow(status?: string | null) {
+  return ['dropped', 'drop works', 'quote - dropped'].includes(status?.trim().toLowerCase() || '')
 }
 
 export const enquiryApi = {
@@ -303,7 +332,7 @@ export const enquiryApi = {
       )
       for (const item of result.items) {
         const status = item.source_status?.trim().toLowerCase()
-        if (status === 'work confirmed' || status === 'sent to client' || status === 'sent to costumer' || status === 'sent to customer') {
+        if (isConfirmedWorkflow(status) || isSentQuotation(item)) {
           enquiries.set(item.id, item)
         }
       }
@@ -666,6 +695,7 @@ export interface ConfirmedProductionRecord {
   confirmed_quotation_no: string | null
   quotation_amount: number | string | null
   production_status: string | null
+  current_workflow_status?: string | null
   status_group: 'active' | 'completed'
   source_created_at: string | null
   remarks: string | null
@@ -844,6 +874,7 @@ export function schedulerEnquiryUrl(enquiryId: string) {
 export interface Design {
   id: string
   source_enquiry_id?: string | null
+  source_status?: string | null
   design_number: string
   enquiry_id: string | null
   enquiry_number?: string | null
@@ -956,23 +987,6 @@ export interface QuotationRevisionRead {
   created_at: string
 }
 
-export interface QuotationFollowUpRead {
-  id: string
-  scheduled_date: string
-  notes: string
-  outcome?: string | null
-  assigned_employee_id?: string | null
-  assigned_employee_name?: string | null
-  contacted_person?: string | null
-  company?: string | null
-  contact_method?: string | null
-  customer_response?: string | null
-  next_follow_up_date?: string | null
-  is_completed: boolean
-  completed_date?: string | null
-  created_at: string
-}
-
 export interface QuotationItemCreateInput {
   item_code?: string | null
   description: string
@@ -1048,7 +1062,6 @@ export interface Quotation {
   updated_at: string
   items?: QuotationItemRead[]
   revisions?: QuotationRevisionRead[]
-  follow_ups?: QuotationFollowUpRead[]
   has_work_order?: boolean
 }
 
@@ -1060,7 +1073,7 @@ export interface QuotationListResponse {
 }
 
 export const quotationApi = {
-  async listQuotations(params: { page?: number; page_size?: number; status?: string; dashboard_filter?: string; signal?: AbortSignal; search?: string; date_from?: string; date_to?: string; compact?: boolean; include_follow_ups?: boolean } = {}): Promise<QuotationListResponse> {
+  async listQuotations(params: { page?: number; page_size?: number; status?: string; dashboard_filter?: string; signal?: AbortSignal; search?: string; date_from?: string; date_to?: string; compact?: boolean } = {}): Promise<QuotationListResponse> {
     const query = new URLSearchParams()
     if (params.page) query.set('page', params.page.toString())
     if (params.page_size) query.set('page_size', params.page_size.toString())
@@ -1070,7 +1083,6 @@ export const quotationApi = {
     if (params.date_from) query.set('date_from', params.date_from)
     if (params.date_to) query.set('date_to', params.date_to)
     if (params.compact) query.set('compact', 'true')
-    if (params.include_follow_ups) query.set('include_follow_ups', 'true')
     return apiFetch<QuotationListResponse>(`/api/quotations${query.size ? `?${query.toString()}` : ''}`, { signal: params.signal })
   },
 
@@ -1112,12 +1124,7 @@ export const quotationApi = {
     })
   },
 
-  async addFollowUp(id: string, data: { scheduled_date: string; notes: string; outcome?: string; assigned_employee_id?: string }): Promise<Quotation> {
-    return apiFetch<Quotation>(`/api/quotations/${id}/follow-ups`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    })
-  },
+
 }
 
 // ----------------------------------------------------

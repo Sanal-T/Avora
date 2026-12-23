@@ -12,6 +12,9 @@ WORKDIR /app/server
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev
 COPY server ./
+COPY client/package.json /app/client/
+COPY client/src/utils/productUtils.js client/src/utils/quotationProofs.js client/src/utils/optionRevision.js client/src/utils/presetUtils.js /app/client/src/utils/
+RUN node --input-type=module -e "import '../client/src/utils/quotationProofs.js'; import '../client/src/utils/optionRevision.js'"
 COPY client/public /app/client/public
 COPY --from=frontend /app/client/dist /app/client/dist
 ENV NODE_ENV=production PORT=7000

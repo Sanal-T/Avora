@@ -11,7 +11,6 @@ from app.api.deps import get_current_active_user, get_db, require_roles
 from app.models.auth import User
 from app.schemas.quotation import (
     QuotationCreate,
-    QuotationFollowUpCreate,
     QuotationListResponse,
     QuotationRead,
     QuotationRevisionCreate,
@@ -38,7 +37,6 @@ def list_quotations(
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
     compact: bool = Query(default=False),
-    include_follow_ups: bool = Query(default=False),
 ) -> QuotationListResponse:
     total, items = quotation_service.list_quotations(
         db,
@@ -50,7 +48,6 @@ def list_quotations(
         date_from=date_from,
         date_to=date_to,
         compact=compact,
-        include_follow_ups=include_follow_ups,
     )
     return QuotationListResponse(total=total, items=items, page=page, page_size=page_size)
 
@@ -149,13 +146,3 @@ def convert_to_work_order(
 ) -> dict[str, str]:
     wo = quotation_service.convert_quotation_to_work_order(db, quotation_id, user_id=current_user.id)
     return {"message": "Quotation converted to work order successfully.", "work_order_id": str(wo.id), "work_order_number": wo.work_order_number}
-
-
-@router.post("/{quotation_id}/follow-ups", response_model=QuotationRead)
-def add_follow_up(
-    quotation_id: uuid.UUID,
-    data: QuotationFollowUpCreate,
-    db: Annotated[Session, Depends(get_db)],
-    current_user: Annotated[User, Depends(require_roles(["Administrator", "Management", "Sales / Accounts"]))],
-) -> QuotationRead:
-    return quotation_service.add_follow_up(db, quotation_id, data, user_id=current_user.id)

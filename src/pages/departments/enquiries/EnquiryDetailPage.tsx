@@ -20,15 +20,14 @@ import { Card } from '../../../components/ui/Card'
 import { Tabs, type TabItem } from '../../../components/ui/Tabs'
 import { StatusBadge } from '../../../components/shared/StatusBadge'
 import { WorkflowStepper } from '../../../components/shared/WorkflowStepper'
-import { ActivityTimeline } from '../../../components/shared/ActivityTimeline'
 import type { MockEnquiry } from '../../../data/mockData'
-import { enquiryApi, type Enquiry } from '../../../lib/api'
+import { enquiryApi, isDroppedWorkflow, type Enquiry, type SchedulerWorkflowEvent } from '../../../lib/api'
 import { toast } from '../../../lib/toast'
 
 function toUiEnquiry(e: Enquiry): MockEnquiry {
   let uiStatus: MockEnquiry['status'] = 'pending'
   const s = (e.status || '').toLowerCase()
-  if (e.source_status?.trim().toLowerCase() === 'dropped') uiStatus = 'dropped'
+  if (isDroppedWorkflow(e.source_status)) uiStatus = 'dropped'
   else if (s.includes('qualif')) uiStatus = 'qualified'
   else if (s.includes('convert')) uiStatus = 'converted'
 
@@ -42,6 +41,7 @@ function toUiEnquiry(e: Enquiry): MockEnquiry {
     requirement: e.requirement_summary,
     source: e.source || 'Direct',
     status: uiStatus,
+    sourceStatus: e.source_status,
     dropReason: uiStatus === 'dropped' ? e.drop_reason : null,
     budget: e.estimated_budget ? `₹${Number(e.estimated_budget).toLocaleString('en-IN')}` : '₹0',
     assignedTo: e.assigned_employee_name || 'Unassigned',
@@ -62,6 +62,7 @@ export function EnquiryDetailPage() {
 
   const [enquiry, setEnquiry] = useState<MockEnquiry | undefined>(undefined)
   const [loading, setLoading] = useState(true)
+  const [workflowHistory, setWorkflowHistory] = useState<SchedulerWorkflowEvent[]>([])
   const [readOnly, setReadOnly] = useState(true)
   const [activeTab, setActiveTab] = useState('overview')
   const [notes, setNotes] = useState('')
@@ -76,6 +77,7 @@ export function EnquiryDetailPage() {
         if (found) {
           setReadOnly(Boolean(found.is_read_only))
           setEnquiry(toUiEnquiry(found))
+          setWorkflowHistory(found.workflow_history || [])
         }
       }).catch(() => {})
     ;(isUuid
@@ -84,6 +86,7 @@ export function EnquiryDetailPage() {
           .then((res) => {
             setReadOnly(Boolean(res.is_read_only))
             setEnquiry(toUiEnquiry(res))
+            setWorkflowHistory(res.workflow_history || res.status_history || [])
           })
           .catch(findInList)
       : findInList()
@@ -207,6 +210,7 @@ export function EnquiryDetailPage() {
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   {enquiry.requirement}
                 </p>
+                {enquiry.sourceStatus && <p className="mt-2 text-sm font-medium">{enquiry.sourceStatus}</p>}
                 {enquiry.status === 'dropped' && (
                   <div className="mt-3">
                     <h4 className="text-xs font-semibold">Why dropped?</h4>
@@ -298,13 +302,13 @@ export function EnquiryDetailPage() {
           {activeTab === 'history' && (
             <Card className="p-5">
               <h3 className="text-sm font-semibold text-foreground mb-4">Lifecycle Audit Events</h3>
-              <ActivityTimeline
-                events={[
-                  { id: '1', title: 'Requirement Qualified', description: 'Budget and technical feasibility confirmed by Priya', timeAgo: '2 hrs ago', tone: 'success' },
-                  { id: '2', title: 'Site Inspection Completed', description: 'Field measurements logged in portal', timeAgo: '1 day ago', tone: 'info' },
-                  { id: '3', title: 'Enquiry Received', description: 'Logged via Web lead portal', timeAgo: '3 days ago', tone: 'primary' },
-                ]}
-              />
+              {workflowHistory.length === 0 ? <p className="text-sm text-muted-foreground">No recorded workflow history available.</p> :
+                <ul className="space-y-3">{workflowHistory.map((event, index) => (
+                  <li key={index} className="border-b border-border pb-2">
+                    <p className="text-sm font-medium">{event.from_status ? event.from_status + ' → ' : ''}{event.to_status}</p>
+                    <p className="text-xs text-muted-foreground">{event.created_at ? new Date(event.created_at).toLocaleString('en-IN') : 'Date unavailable'}{event.notes && ' · ' + event.notes}</p>
+                  </li>
+                ))}</ul>}
             </Card>
           )}
 
