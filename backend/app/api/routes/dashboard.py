@@ -290,7 +290,7 @@ def build_department_summaries_with_data(
             db.rollback()
             unavailable.append(department.title())
             card = DepartmentSummary(id=department, name=department.title(), primary_value="—",
-                                     primary_label="Data unavailable", metrics=[], trend=None)
+                                     primary_label="Data unavailable", metrics=[], trend="Source unavailable")
             data = None
         summaries.append(card)
         raw_data[department] = data

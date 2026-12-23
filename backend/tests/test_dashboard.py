@@ -6,6 +6,20 @@ def get_auth_token(client):
     return login_res.json()["access_token"]
 
 
+def test_unavailable_department_does_not_break_overview(client, monkeypatch):
+    from app.api.routes import dashboard
+
+    def missing(*args):
+        raise ConnectionError("fixture unavailable")
+
+    monkeypatch.setattr(dashboard, "_build_designs_summary", missing)
+    response = client.get("/api/dashboard/overview", headers={"Authorization": f"Bearer {get_auth_token(client)}"})
+    assert response.status_code == 200
+    data = response.json()
+    assert "Designs" in data["unavailable_sources"]
+    assert next(card for card in data["departments"] if card["id"] == "designs")["primary_label"] == "Data unavailable"
+
+
 def test_dashboard_overview_returns_database_source(client):
     token = get_auth_token(client)
     response = client.get("/api/dashboard/overview", headers={"Authorization": f"Bearer {token}"})

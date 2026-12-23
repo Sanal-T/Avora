@@ -1,7 +1,14 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-avora: &avora
   build: ../../backend
   env_file: .env.avora
   restart: unless-stopped
+  logging: *logging
   depends_on:
     postgres:
       condition: service_healthy
@@ -19,6 +26,7 @@ services:
       timeout: 5s
       retries: 12
     restart: unless-stopped
+    logging: *logging
 
   avora:
     <<: *avora
@@ -45,10 +53,13 @@ services:
     ports:
       - "127.0.0.1:5173:80"
     restart: unless-stopped
+    logging: *logging
 
   sync:
     <<: *avora
     profiles: ["sync"]
+    environment:
+      APP_ENV: production
     env_file: [.env.avora, .env.sync]
     command: ["python", "run_sync_worker.py", "poll"]
 
@@ -63,7 +74,7 @@ services:
       STAFF_SECURITY: "true"
       SCHEDULER_BACKGROUND_JOBS: "false"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5050/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5050/api/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -76,6 +87,7 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    logging: *logging
 
   quotation:
     build:
@@ -99,6 +111,7 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    logging: *logging
 
 volumes:
   pgdata:

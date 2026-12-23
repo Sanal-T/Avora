@@ -3,7 +3,6 @@ import contextlib
 import importlib
 import json
 import logging
-import traceback
 import urllib.request
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -109,7 +108,7 @@ app.add_middleware(
 )
 
 
-def _dispatch_error_webhook(method: str, path: str, exc: Exception, tb_text: str) -> None:
+def _dispatch_error_webhook(method: str, path: str, exc: Exception) -> None:
     """Dispatches an asynchronous alert to Discord / Slack / Teams if configured."""
     webhook_url = getattr(settings, "error_webhook_url", None)
     if not webhook_url:
@@ -119,9 +118,8 @@ def _dispatch_error_webhook(method: str, path: str, exc: Exception, tb_text: str
             "text": (
                 f"🚨 **[Avora ERP Error Alert - {settings.app_env.upper()}]**\n"
                 f"**Endpoint:** `{method} {path}`\n"
-                f"**Error:** `{type(exc).__name__}: {str(exc)}`\n"
+                f"**Error:** `{type(exc).__name__}`\n"
                 f"**Timestamp:** `{datetime.now(timezone.utc).isoformat()}`\n"
-                f"```python\n{tb_text[-1200:]}\n```"
             )
         }
         req = urllib.request.Request(
@@ -137,12 +135,10 @@ def _dispatch_error_webhook(method: str, path: str, exc: Exception, tb_text: str
 
 @app.exception_handler(Exception)
 async def global_unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-    tb_text = traceback.format_exc()
-    # Log the full exception with stack trace on the server side
-    logger.error("Unhandled API exception on %s %s: %s\n%s", request.method, request.url.path, exc, tb_text)
-    
-    # Send immediate webhook alert to developers if configured
-    _dispatch_error_webhook(request.method, request.url.path, exc, tb_text)
+    # SQL errors can include credentials and bound parameters. Use the route template only.
+    route = getattr(request.scope.get("route"), "path", "unknown")
+    logger.error("Unhandled API exception on %s %s: %s", request.method, route, type(exc).__name__)
+    _dispatch_error_webhook(request.method, route, exc)
 
     # Never leak internal database schema, SQL errors, or stack traces to client
     return JSONResponse(

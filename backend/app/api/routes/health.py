@@ -36,7 +36,7 @@ def integration_health(
 @router.get("/health")
 def health_check(db: Annotated[Session, Depends(get_db)]) -> JSONResponse:
     try:
-        db.execute(text("SELECT 1"))
+        db.execute(text("SELECT id FROM users LIMIT 1"))
     except Exception:
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
