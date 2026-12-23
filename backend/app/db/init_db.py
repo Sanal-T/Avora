@@ -19,7 +19,7 @@ from app.models.auth import Department, Employee, Permission, Role, User
 from app.models.customer import Customer, CustomerContact
 from app.models.enquiry import Enquiry, EnquiryStatusHistory
 from app.models.design import Design, DesignVersion, DesignStatusHistory
-from app.models.quotation import Quotation, QuotationFollowUp, QuotationItem, QuotationRevision, QuotationStatusHistory
+from app.models.quotation import Quotation, QuotationItem, QuotationRevision, QuotationStatusHistory
 from app.models.production import Installation, ProductionTask, WorkOrder, WorkOrderStatusHistory
 from app.models.feedback import Feedback, FeedbackCategory
 from app.models.labour import LabourAssignment, LabourRequest, Worker
@@ -36,7 +36,7 @@ def init_db(db: Session, *, sample_data: bool = True) -> None:
     dept_data = [
         {"id": "enquiries", "name": "Enquiries", "icon": "◌", "accent": "blue", "description": "Track new customer opportunities and conversion progress."},
         {"id": "designs", "name": "Designs", "icon": "✦", "accent": "violet", "description": "Follow design proposals, assignments, and completion."},
-        {"id": "quotations", "name": "Quotations", "icon": "▤", "accent": "orange", "description": "Manage follow-ups, approvals, and production handover."},
+        {"id": "quotations", "name": "Quotations", "icon": "▤", "accent": "orange", "description": "Manage approvals and production handover."},
         {"id": "projects", "name": "Projects", "icon": "◈", "accent": "blue", "description": "Central project lifecycle tracking, milestones, and timelines."},
         {"id": "production", "name": "Production", "icon": "▧", "accent": "teal", "description": "Monitor schedules, production progress, and installation."},
         {"id": "accounts", "name": "Accounts", "icon": "₹", "accent": "gold", "description": "Track invoices, partial payments, and financial closure."},
@@ -436,16 +436,6 @@ def init_db(db: Session, *, sample_data: bool = True) -> None:
             created_at=now - timedelta(days=2),
         )
         db.add(q2)
-        db.flush()
-
-        follow1 = QuotationFollowUp(
-            quotation_id=q2.id,
-            scheduled_date=date.today() + timedelta(days=2),
-            notes="Follow up with Procurement Head on budget sign-off",
-            assigned_employee_id=emp.id,
-            is_completed=False,
-        )
-        db.add(follow1)
         db.flush()
 
     q3 = db.query(Quotation).filter(Quotation.quotation_number == "Q-2041").first()

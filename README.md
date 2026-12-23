@@ -33,7 +33,7 @@ Data flows sequentially through six integrated department workspaces:
 ```
 
 1. **Customer Management (`/customers`):** Central customer directory storing corporate entities, contact persons, billing addresses, and tax identifiers.
-2. **Enquiries Workspace (`/enquiries`):** Captures incoming customer leads, budget estimates, and site requirements. Follow-up status history tracks qualification progress.
+2. **Enquiries Workspace (`/enquiries`):** Captures incoming customer leads, budget estimates, and site requirements. Status history tracks qualification progress.
 3. **Design Studio (`/designs`):** Manages architectural drawings, 3D renderings, revisions, and design team assignments.
 4. **Quotations & Estimation (`/quotations`):** Dynamic quotation builder with multi-item line pricing, percentage-based discounts, tax calculation, and version revisions (Rev 0, Rev 1, ...).
 5. **Production & Work Orders (`/production`):** Converts approved quotations into active Work Orders with task breakdowns, priority scheduling, and milestone dates.
@@ -112,7 +112,7 @@ Avora enforces a strict role hierarchy on all mutative API routes via dependency
 | :--- | :--- |
 | **Administrator** | Full system governance, staff management, organization settings, database bootstrap. |
 | **Management** | Cross-department operational oversight, financial reporting, immutable audit logs. |
-| **Sales / Accounts** | Customer creation, Enquiry lifecycle, Quotation calculation, revisions, follow-ups. |
+| **Sales / Accounts** | Customer creation, Enquiry lifecycle, Quotation calculation and revisions. |
 | **Design Team** | Design proposals, CAD drawing versions, technical completion tracking. |
 | **Production Manager** | Work Order scheduling, task checklists, machine bay and slot allocation. |
 | **Labour Coordinator** | Worker registry, skill classifications, site crew allocation requests. |
