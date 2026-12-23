@@ -38,7 +38,7 @@ class Notification(Base):
     message: Mapped[str] = mapped_column(Text, nullable=False)
     link: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
-    category: Mapped[str] = mapped_column(String(50), default="general", nullable=False)  # follow_up, approval, delay, deadline
+    category: Mapped[str] = mapped_column(String(50), default="general", nullable=False)  # approval, delay, deadline
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
 
     recipient: Mapped["User"] = relationship("User")

@@ -16,7 +16,6 @@ _env_files = [
 class Settings(BaseSettings):
     attention_enquiry_hours: PositiveInt = 48
     attention_approval_days: PositiveInt = 3
-    attention_follow_up_days: PositiveInt = 3
     attention_handoff_days: PositiveInt = 2
     attention_upcoming_hours: PositiveInt = 24
     app_name: str = "Avora ERP API"
@@ -49,6 +48,8 @@ class Settings(BaseSettings):
                 raise ValueError("In production, SECRET_KEY must be provided via environment variable with a strong, random value of at least 32 characters.")
             if self.admin_password == "Admin@123456" or len(self.admin_password) < 8:
                 raise ValueError("In production, ADMIN_PASSWORD must be explicitly provided with a secure value of at least 8 characters.")
+            if not self.database_url.strip() or self.database_url == type(self).model_fields["database_url"].default:
+                raise ValueError("Production requires an explicit DATABASE_URL.")
             if "sqlite" in self.database_url.lower():
                 raise ValueError("In production, DATABASE_URL must connect to a production-grade relational database (e.g. PostgreSQL), not SQLite.")
         return self

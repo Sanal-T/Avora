@@ -23,7 +23,6 @@ class EnquiryBase(BaseModel):
     requirement_summary: str = Field(min_length=1)
     estimated_budget: Decimal | None = Field(default=None, ge=Decimal("0.00"))
     priority: str = "Medium"
-    next_follow_up_date: date | None = None
     remarks: str | None = None
 
 
@@ -40,7 +39,6 @@ class EnquiryUpdate(BaseModel):
     priority: str | None = None
     pending_reason: str | None = None
     lost_reason: str | None = None
-    next_follow_up_date: date | None = None
     remarks: str | None = None
 
 
@@ -60,6 +58,10 @@ class EnquiryRead(EnquiryBase):
     is_read_only: bool = False
     source_system: str | None = None
     source_status: str | None = None
+    workflow_history: list[dict] = []
+    workflow_stage_statuses: dict[str, str] = {}
+    workflow_review_required: bool = False
+    scheduler_work_id: str | None = None
     drop_reason: str | None = None
     rejection_reason: str | None = None
     pending_reason: str | None = None

@@ -24,32 +24,6 @@ class QuotationItemRead(QuotationItemBase):
     model_config = ConfigDict(from_attributes=True)
 
 
-class QuotationFollowUpBase(BaseModel):
-    scheduled_date: date
-    notes: str
-    outcome: str | None = None
-    assigned_employee_id: uuid.UUID | None = None
-    contacted_person: str | None = None
-    company: str | None = None
-    contact_method: str | None = None
-    customer_response: str | None = None
-    next_follow_up_date: date | None = None
-
-
-class QuotationFollowUpCreate(QuotationFollowUpBase):
-    pass
-
-
-class QuotationFollowUpRead(QuotationFollowUpBase):
-    id: uuid.UUID
-    is_completed: bool
-    completed_date: date | None = None
-    created_at: datetime
-    assigned_employee_name: str | None = None
-
-    model_config = ConfigDict(from_attributes=True)
-
-
 class QuotationRevisionSnapshot(BaseModel):
     status: str
     subtotal: Decimal
@@ -167,7 +141,6 @@ class QuotationRead(BaseModel):
     customer_company: str | None = None
     items: list[QuotationItemRead] = []
     revisions: list[QuotationRevisionRead] = []
-    follow_ups: list[QuotationFollowUpRead] = []
     has_work_order: bool = False
 
     model_config = ConfigDict(from_attributes=True)
@@ -187,4 +160,3 @@ class QuotationSummaryResponse(BaseModel):
     approved_value: Decimal
     pending_quotations: int
     converted_quotations: int
-    pending_follow_ups: int
