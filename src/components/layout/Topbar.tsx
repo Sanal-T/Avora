@@ -12,7 +12,7 @@ import {
   Factory,
 } from 'lucide-react'
 import { currentUser, clearCurrentUser } from '../../lib/auth'
-import { removeToken } from '../../lib/api'
+import { authApi } from '../../lib/api'
 import { useTheme } from '../../lib/hooks'
 import { DateRangeControl } from '../shared/DateRangeControl'
 import { NotificationsDropdown } from './NotificationsDropdown'
@@ -210,7 +210,7 @@ export function Topbar({
                   type="button"
                   onClick={() => {
                     setAccountMenuOpen(false)
-                    removeToken()
+                    authApi.logout()
                     clearCurrentUser()
                     navigate('/login')
                   }}

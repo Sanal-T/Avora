@@ -167,7 +167,15 @@ export const authApi = {
   },
 
   logout(): void {
+    const token = getToken()
     removeToken()
+    if (token) {
+      void fetch('/api/auth/logout', {
+        method: 'POST',
+        keepalive: true,
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => console.warn('Server sign-out unavailable.'))
+    }
   },
 
   isAuthenticated(): boolean {
