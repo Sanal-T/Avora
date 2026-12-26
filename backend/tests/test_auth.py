@@ -57,3 +57,24 @@ def test_get_current_user_profile(client):
     assert user_data["email"] == "admin@avora.io"
     assert "Administrator" in user_data["roles"]
     assert user_data["is_superuser"] is True
+
+
+def test_sign_out_revokes_only_one_session(client):
+    def login():
+        response = client.post("/api/auth/login", json={"email": "admin@avora.io", "password": "Admin@123456"})
+        return {"Authorization": "Bearer " + response.json()["access_token"]}
+
+    first, other = login(), login()
+    assert first != other
+    assert client.post("/api/auth/logout", headers=first).status_code == 200
+    assert client.get("/api/auth/me", headers=first).status_code == 401
+    assert client.get("/api/auth/me", headers=other).status_code == 200
+
+
+def test_password_change_invalidates_old_session():
+    from app.core.security import create_access_token, decode_access_token, session_valid
+
+    payload = decode_access_token(create_access_token("fixture", password_hash="original"))
+    assert "original" not in str(payload)
+    assert session_valid(payload, "original")
+    assert not session_valid(payload, "changed")
