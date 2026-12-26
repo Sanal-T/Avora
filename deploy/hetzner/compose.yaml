@@ -42,6 +42,7 @@ services:
       retries: 3
     volumes:
       - ./data/avora:/app/uploads
+      - ./relocate.py:/app/relocate.py:ro
 
   dashboard:
     build:
@@ -69,6 +70,7 @@ services:
       dockerfile: ../AVORA/deploy/hetzner/Dockerfile.scheduler
     env_file: .env.scheduler
     environment:
+      SMTP_CONFIG_FILE: /run/interext-mail/.env
       STAFF_ORIGINS: ${SCHEDULER_URL:-http://localhost:5050}
       REQUIRE_POSTGRES: "true"
       STAFF_SECURITY: "true"
@@ -80,6 +82,7 @@ services:
       retries: 3
     volumes:
       - ./data/scheduler:/app/server/uploads
+      - ./data/scheduler-mail:/run/interext-mail
       - ./data/scheduler-whatsapp:/app/server/whatsapp_auth
     ports:
       - "127.0.0.1:5050:5050"
@@ -95,6 +98,7 @@ services:
       dockerfile: ../AVORA/deploy/hetzner/Dockerfile.quotation
     env_file: .env.quotation
     environment:
+      SMTP_CONFIG_FILE: /run/interext-mail/.env
       STAFF_ORIGINS: ${QUOTATION_URL:-http://localhost:7000}
       REQUIRE_POSTGRES: "true"
       TALLY_AUTO_SYNC_ENABLED: "false"
@@ -105,6 +109,7 @@ services:
       retries: 3
     volumes:
       - ./data/quotation:/app/server/uploads
+      - ./data/quotation-mail:/run/interext-mail
     ports:
       - "127.0.0.1:7000:7000"
     depends_on:

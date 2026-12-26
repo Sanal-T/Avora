@@ -10,8 +10,9 @@ RUN npm run build
 FROM node:24-bookworm-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --ignore-scripts
 COPY server/index.js server/database.js server/database.pg.js server/defaultOrgStructure.json ./server/
+COPY server/scripts/migratePasswords.js ./server/scripts/
 COPY server/routes ./server/routes
 COPY server/services ./server/services
 ENV REQUIRE_POSTGRES=true STAFF_SECURITY=true SCHEDULER_BACKGROUND_JOBS=false
