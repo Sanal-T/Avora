@@ -4,7 +4,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session, joinedload, noload, selectinload
 
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, session_valid
 from app.db.session import get_db
 from app.models.auth import Role, User
 
@@ -39,7 +39,7 @@ def get_current_user(
         .filter(User.id == user_id)
         .first()
     )
-    if not user:
+    if not user or not session_valid(payload, user.hashed_password):
         raise credentials_exception
 
     return user

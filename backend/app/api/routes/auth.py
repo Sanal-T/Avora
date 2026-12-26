@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_active_user, get_db
-from app.core.security import create_access_token, get_password_hash, verify_password
+from app.api.deps import get_current_active_user, get_db, oauth2_scheme
+from app.core.security import create_access_token, get_password_hash, verify_password, revoke_session
 from app.models.auth import Role, User
 from app.schemas.auth import ChangePasswordRequest, LoginRequest, Token, UserRead
 
@@ -94,6 +94,7 @@ async def login_for_access_token(
 
     token = create_access_token(
         subject=str(user.id),
+        password_hash=user.hashed_password,
         extra_claims={"email": user.email, "roles": [r.name for r in user.roles]},
     )
     return Token(access_token=token, token_type="bearer")
@@ -107,7 +108,9 @@ def read_current_user(
 
 
 @router.post("/logout")
-def logout() -> dict[str, str]:
+def logout(token: Annotated[str | None, Depends(oauth2_scheme)]) -> dict[str, str]:
+    if token:
+        revoke_session(token)
     return {"message": "Logged out successfully."}
 
 
