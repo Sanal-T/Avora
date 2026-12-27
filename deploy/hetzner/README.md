@@ -1,5 +1,7 @@
 # Hetzner staging
 
+For the prepared private release and Windows launcher use [GO-LIVE.md](GO-LIVE.md). The manual staging steps below use different local ports.
+
 This Compose file is for private testing with restored copies only. Keep all three database hosts and both sync URLs inside the staging network. Never reuse office environment files. The sync worker can acknowledge events, and migrations can remove records. Keep the sync profile off until you verify its targets. Use separate project and data directories for each environment.
 
 Set `SCHEDULER_URL` and `QUOTATION_URL` in the Compose shell before building. Use exact browser origins without trailing slashes. Defaults match the localhost tunnel below. Both Node services use their respective origins for CORS. Compose requires PostgreSQL settings and disables scheduled reminders, video imports, Scheduler jobs and automatic Tally sync even if the service environment files enable them. Leave Google credentials, SMTP and messaging credentials unset. These switches do not block manual requests. Isolate staging from external delivery services.
@@ -9,6 +11,12 @@ For a future HTTPS deployment set `SECURE_COOKIES=true` in both Node service env
 Run `docker compose --profile sync config --quiet` after provisioning private settings. Build each service separately. Check `docker compose ps` and test the three browser URLs. Scheduler and Quotation use database-backed readiness probes. AVORA health verifies access to its users table. Test a database-backed enquiry read separately. Test Quotation option editing and document exports with synthetic records.
 
 Place the three source folders next to each other with their current names: `AVORA`, `Designers Task Scheduler`, and `Quotation System`. Use the current working copies, including the sync migrations and Scheduler link changes. Exclude `.env` files, local databases, uploads, WhatsApp sessions, and dependency caches from source transfers. Transfer database dumps and upload backups separately over SSH.
+
+## Source and dependency checks
+
+Keep Git repositories private. Scheduler and Quotation have tracked database files in history. Review repository access and rotate exposed credentials before distribution. Ignore rules do not remove historical copies. Use clean build contexts and verify that local databases, staff uploads and WhatsApp keys are excluded. The Scheduler vehicle models in client/public/uploads are bundled frontend assets.
+
+Install from the updated lockfiles in a fresh release directory. Install AVORA's updated requirements before starting production. Production uses PyJWT for signed sessions. Run one AVORA API process. Login sessions expire on process restart, sign-out or password change. Verify sign-in, spreadsheet previews, document export and mail delivery before cutover.
 
 ## Private deployment
 
@@ -56,7 +64,7 @@ Run `bash backup.sh /var/backups/interext` from a scheduled server job. Each com
 
 Use a disposable copy of the three sibling source folders with installed test dependencies. Never point tests at an office database. The SQL files named `test-*.sql` are minimal synthetic fixtures. They are unsuitable for initializing real systems.
 
-- Run `python deploy/hetzner/test-postgres.py` from AVORA on Windows with PostgreSQL 16 tools. The script creates a temporary loopback cluster with a random port and password. It runs the Quotation PostgreSQL tests, checks Scheduler password conversion twice, migrates a blank AVORA database, performs three dump and restore checks and runs cross-app tests. The standalone cross-app suite expects existing source schema databases. Always run it through the disposable harness.
+- Run `python deploy/hetzner/test-postgres.py` from AVORA on Windows with PostgreSQL 16 tools. The script creates a temporary loopback cluster with a random port and password. It runs the Quotation PostgreSQL tests, checks Scheduler password conversion twice, migrates a blank AVORA database, performs three dump and restore checks and runs cross-app tests. The standalone cross-app tests skip unless the disposable harness supplies its loopback port.
 - Run `node --test server/tests/*.test.js` from Scheduler and `npm test` from Quotation's client. Build each frontend in an isolated output directory. Keep AVORA's remaining tests on temporary SQLite with test settings and external sync disabled.
 - Run `bash test-backup.sh` inside this directory with GNU tools and GPG. It simulates Docker and SCP and checks real encryption, decryption, checksums and an upload round trip.
 - Before staging, validate Compose using `docker compose -f compose.yaml -f compose.https.yaml --profile sync config --no-env-resolution --quiet` with dummy URLs and CIDRs. Use a disposable copy with empty .env.postgres, .env.avora, .env.sync, .env.scheduler and .env.quotation placeholders if Compose checks for those paths. No Docker daemon is needed for this check. Container builds, startup, TLS issuance and actual traffic still require a separate rehearsal.
