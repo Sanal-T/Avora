@@ -23,21 +23,11 @@ export interface UserSession {
   permissions: Permission[]
 }
 
-const DEFAULT_ADMIN_USER: UserSession = {
-  name: 'Sanal T',
-  role: 'Administrator',
-  initials: 'ST',
-  permissions: [
-    'dashboard',
-    'enquiries',
-    'designs',
-    'quotations',
-    'production',
-    'feedback',
-    'labour',
-    'reports',
-    'admin',
-  ],
+const SIGNED_OUT_USER: UserSession = {
+  name: '',
+  role: '',
+  initials: '',
+  permissions: [],
 }
 
 const USER_SESSION_KEY = 'avora_user_session'
@@ -54,7 +44,7 @@ function getStoredUser(): UserSession {
   } catch {
     // Ignore storage parse error
   }
-  return DEFAULT_ADMIN_USER
+  return SIGNED_OUT_USER
 }
 
 export let currentUser: UserSession = getStoredUser()
@@ -74,7 +64,7 @@ export function setCurrentUser(user: Partial<UserSession>): UserSession {
 }
 
 export function clearCurrentUser(): void {
-  currentUser = DEFAULT_ADMIN_USER
+  currentUser = SIGNED_OUT_USER
   try {
     localStorage.removeItem(USER_SESSION_KEY)
   } catch {

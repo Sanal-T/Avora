@@ -25,13 +25,14 @@ with tempfile.TemporaryDirectory(prefix="pgtest-") as tmp:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         env["PGPORT"] = str(sock.getsockname()[1])
+    env["AVORA_TEST_PG_PORT"] = env["PGPORT"]
     url = "postgresql://postgres:{PGPASSWORD}@127.0.0.1:{PGPORT}/postgres".format(**env)
     env.update(DATABASE_URL=url, SCHEDULER_SYNC_DATABASE_URL=url, QUOTATIONS_SYNC_DATABASE_URL=url, APP_ENV="test")
     data = folder / "data"
     run(pg/"initdb", "-U", "postgres", "-A", "scram-sha-256", "--pwfile", key, "-D", data, "-E", "UTF8", "--locale=C")
     run(pg/"pg_ctl", "-D", data, "-l", folder/"log", "-o", "-h 127.0.0.1 -p "+env["PGPORT"], "-w", "start")
     try:
-        run("node", "--test", "tests/quotationReviews.test.js", "tests/optionTotals.test.js", cwd=quotation/"server")
+        run("node", "--test", "tests/auth.test.js", "tests/quotationReviews.test.js", "tests/optionTotals.test.js", cwd=quotation/"server")
         run("node", "-e", """
 const {Client} = require('pg');
 const migrate = require('./server/scripts/migratePasswords');

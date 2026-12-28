@@ -9,14 +9,15 @@ from fastapi.testclient import TestClient
 backend_dir = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(backend_dir))
 
-# Ensure test DB uses a fresh writable temp file
-tmp_db_file = Path(tempfile.gettempdir()) / "avora_test_run.db"
-if tmp_db_file.exists():
-    try:
-        tmp_db_file.unlink()
-    except Exception:
-        pass
-
+# A unique file avoids deleting another test process's database.
+fd, filename = tempfile.mkstemp(prefix="avora-", suffix=".db")
+os.close(fd)
+tmp_db_file = Path(filename)
+os.environ["APP_ENV"] = "test"
+os.environ["ADMIN_EMAIL"] = "admin@avora.io"
+os.environ["ADMIN_PASSWORD"] = "Admin@123456"
+os.environ["ERROR_WEBHOOK_URL"] = ""
+os.environ["SENTRY_DSN"] = ""
 os.environ["DATABASE_URL"] = f"sqlite:///{tmp_db_file.as_posix()}"
 
 from app.core.config import get_settings
@@ -30,7 +31,6 @@ from app.main import app
 
 @pytest.fixture(scope="session", autouse=True)
 def setup_test_db():
-    Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     init_db(db)

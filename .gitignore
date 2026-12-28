@@ -23,6 +23,7 @@ build/
 # Uploads and logs
 uploads/
 /deploy/hetzner/data/
+/deploy/hetzner/release/
 logs/
 *.log
 

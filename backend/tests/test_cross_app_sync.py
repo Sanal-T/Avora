@@ -114,7 +114,9 @@ def _exec_sql_file(target_db: str, sql_path: Path) -> None:
 
 @pytest.fixture(scope="module")
 def sync_env():
-    """Create 3 isolated test databases cloned from live DDL schemas (zero production mutations)."""
+    """Run only against the temporary cluster started by the deployment harness."""
+    if os.environ.get("AVORA_TEST_PG_PORT") != PG_PORT or PG_HOST != "127.0.0.1":
+        pytest.skip("Run deploy/hetzner/test-postgres.py for the isolated PostgreSQL suite")
     suffix = uuid.uuid4().hex[:8]
     qm_db = f"sync_test_qm_{suffix}"
     dts_db = f"sync_test_dts_{suffix}"
@@ -123,7 +125,6 @@ def sync_env():
     admin_engine = create_engine(_pg_url("postgres"), isolation_level="AUTOCOMMIT")
     with admin_engine.connect() as conn:
         for db_name in (qm_db, dts_db, avora_db):
-            conn.execute(text(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)'))
             conn.execute(text(f'CREATE DATABASE "{db_name}"'))
 
     avora_eng = None
