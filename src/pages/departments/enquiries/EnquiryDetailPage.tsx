@@ -5,14 +5,8 @@ import {
   Mail,
   Phone,
   Building,
-  Calendar,
   User,
-  FileText,
-  PenTool,
-  CheckCircle2,
-  Share2,
   FilePlus,
-  Paperclip,
 } from 'lucide-react'
 import { PageContainer } from '../../../components/shared/PageHeader'
 import { Button } from '../../../components/ui/Button'
@@ -20,35 +14,10 @@ import { Card } from '../../../components/ui/Card'
 import { Tabs, type TabItem } from '../../../components/ui/Tabs'
 import { StatusBadge } from '../../../components/shared/StatusBadge'
 import { WorkflowStepper } from '../../../components/shared/WorkflowStepper'
-import type { MockEnquiry } from '../../../data/mockData'
-import { enquiryApi, isDroppedWorkflow, type Enquiry, type SchedulerWorkflowEvent } from '../../../lib/api'
+import { toUiEnquiry } from './enquiryView'
+import { useLiveRefresh } from '../../../lib/hooks'
+import { apiFetch, enquiryApi, filesApi, getToken, type AttachmentItem, type SchedulerWorkflowEvent } from '../../../lib/api'
 import { toast } from '../../../lib/toast'
-
-function toUiEnquiry(e: Enquiry): MockEnquiry {
-  let uiStatus: MockEnquiry['status'] = 'pending'
-  const s = (e.status || '').toLowerCase()
-  if (isDroppedWorkflow(e.source_status)) uiStatus = 'dropped'
-  else if (s.includes('qualif')) uiStatus = 'qualified'
-  else if (s.includes('convert')) uiStatus = 'converted'
-
-  return {
-    id: e.id,
-    code: e.enquiry_number,
-    customerName: e.customer_name || 'Direct Customer',
-    company: e.customer_company || e.customer_name || 'Individual',
-    email: '',
-    phone: '',
-    requirement: e.requirement_summary,
-    source: e.source || 'Direct',
-    status: uiStatus,
-    sourceStatus: e.source_status,
-    dropReason: uiStatus === 'dropped' ? e.drop_reason : null,
-    budget: e.estimated_budget ? `₹${Number(e.estimated_budget).toLocaleString('en-IN')}` : '₹0',
-    assignedTo: e.assigned_employee_name || 'Unassigned',
-    createdAt: (e.created_at || '').slice(0, 16).replace('T', ' '),
-    updatedAt: (e.updated_at || '').slice(0, 16).replace('T', ' '),
-  }
-}
 
 const steps = [
   { id: 'pending', label: 'Pending Review' },
@@ -60,38 +29,55 @@ export function EnquiryDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
 
-  const [enquiry, setEnquiry] = useState<MockEnquiry | undefined>(undefined)
+  const [enquiry, setEnquiry] = useState<ReturnType<typeof toUiEnquiry> | undefined>(undefined)
   const [loading, setLoading] = useState(true)
   const [workflowHistory, setWorkflowHistory] = useState<SchedulerWorkflowEvent[]>([])
   const [readOnly, setReadOnly] = useState(true)
   const [activeTab, setActiveTab] = useState('overview')
   const [notes, setNotes] = useState('')
+  const [documents, setDocuments] = useState<AttachmentItem[]>([])
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (readOnly || !enquiry || activeTab !== 'documents') return
+    let active = true
+    filesApi.list('enquiry', enquiry.id)
+      .then(items => { if (active) setDocuments(items) })
+      .catch(() => { if (active) toast.error('Could not load documents') })
+    return () => { active = false }
+  }, [activeTab, readOnly, enquiry])
+
+  const [revision, setRevision] = useState(0)
+  useLiveRefresh(() => setRevision(value => value + 1), readOnly && !loading)
+  useEffect(() => {
+    setLoading(true)
+    setEnquiry(undefined)
+    setDocuments([])
+    setActiveTab('overview')
+  }, [id])
 
   useEffect(() => {
     if (!id) return
-    setLoading(true)
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
-    const findInList = () =>
-      enquiryApi.list({ search: id, page_size: 100 }).then((res) => {
-        const found = res.items.find((item) => item.id === id || item.enquiry_number === id)
-        if (found) {
-          setReadOnly(Boolean(found.is_read_only))
-          setEnquiry(toUiEnquiry(found))
-          setWorkflowHistory(found.workflow_history || [])
-        }
-      }).catch(() => {})
-    ;(isUuid
-      ? enquiryApi
-          .get(id)
-          .then((res) => {
-            setReadOnly(Boolean(res.is_read_only))
-            setEnquiry(toUiEnquiry(res))
-            setWorkflowHistory(res.workflow_history || res.status_history || [])
-          })
-          .catch(findInList)
-      : findInList()
-    ).finally(() => setLoading(false))
-  }, [id])
+    let active = true
+    async function load(reference: string) {
+      let key = reference
+      if (!/^[0-9a-f-]{36}$/i.test(reference)) {
+        const list = await enquiryApi.list({ search: reference, page_size: 100 })
+        const match = list.items.find(item => item.enquiry_number === reference)
+        if (!match) throw new Error('Enquiry unavailable')
+        key = match.id
+      }
+      const record = await enquiryApi.get(key)
+      if (!active) return
+      setNotes(record.remarks || '')
+      setReadOnly(Boolean(record.is_read_only))
+      setEnquiry(toUiEnquiry(record))
+      setWorkflowHistory(record.is_read_only ? record.workflow_history || [] : record.status_history || [])
+    }
+    load(id).catch(() => {
+      if (active) setEnquiry(undefined)
+    }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [id, revision])
 
   if (loading) {
     return (
@@ -118,19 +104,64 @@ export function EnquiryDetailPage() {
 
   const tabs: TabItem[] = [
     { id: 'overview', label: 'Overview' },
-    { id: 'related', label: 'Related Records', count: 2 },
-    { id: 'documents', label: 'Documents', count: 3 },
+    { id: 'related', label: 'Related Records', count: enquiry.related.length },
+    { id: 'documents', label: 'Documents' },
     { id: 'history', label: 'History & Timeline' },
     { id: 'notes', label: 'Internal Notes' },
   ]
 
-  const visibleTabs = readOnly ? tabs.filter((tab) => tab.id === 'overview') : tabs
+  const visibleTabs = readOnly ? tabs.filter((tab) => tab.id === 'overview' || tab.id === 'history') : tabs
+
+  const saveNotes = async () => {
+    setSaving(true)
+    try {
+      await apiFetch('/api/enquiries/' + enquiry.id, { method: 'PATCH', body: JSON.stringify({ remarks: notes }) })
+      toast.success('Notes saved')
+    } catch {
+      toast.error('Could not save notes')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const upload = async (file: File) => {
+    setSaving(true)
+    try {
+      const body = new FormData()
+      body.append('file', file)
+      const item = await apiFetch<AttachmentItem>('/api/files/upload?entity_type=enquiry&entity_id=' + enquiry.id, {
+        method: 'POST', body,
+      })
+      setDocuments(current => [item, ...current])
+    } catch (error) {
+      toast.error('Upload failed', error instanceof Error ? error.message : 'Try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const download = async (file: AttachmentItem) => {
+    try {
+      const response = await fetch('/api/files/' + file.id + '/download', {
+        headers: { Authorization: 'Bearer ' + getToken() },
+      })
+      if (!response.ok) throw new Error()
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(await response.blob())
+      link.download = file.file_name
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    } catch {
+      toast.error('Download failed')
+    }
+  }
 
   const qualifyEnquiry = async () => {
     if (readOnly) return
     try {
       const updated = await enquiryApi.updateStatus(enquiry.id, 'Qualified')
-      setEnquiry(toUiEnquiry(updated))
+      setEnquiry({ ...toUiEnquiry(updated), related: enquiry.related })
+      setWorkflowHistory(updated.status_history || [])
       toast.success('Enquiry qualified', enquiry.code)
     } catch (error) {
       toast.error('Status update failed', error instanceof Error ? error.message : 'Try again.')
@@ -184,18 +215,19 @@ export function EnquiryDetailPage() {
             {enquiry.company} · {enquiry.customerName}
           </h1>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Created {enquiry.createdAt} by {enquiry.assignedTo}
+            {readOnly ? 'Start date' : 'Created'} {enquiry.createdAt} · {enquiry.assignedTo}
+            {enquiry.needsReview && <strong className="ml-2 text-amber-700">Workflow needs review in Scheduler</strong>}
           </p>
         </div>
       </div>
 
       {/* Stepper Workflow Progress Bar */}
-      <Card className="p-4">
+      {!readOnly && <Card className="p-4">
         <WorkflowStepper
           steps={steps}
           currentStep={enquiry.status}
         />
-      </Card>
+      </Card>}
 
       {/* Main Grid: Tabs Content (Left 2/3) + Summary Panel (Right 1/3) */}
       <div className="grid gap-6 lg:grid-cols-3">
@@ -225,21 +257,33 @@ export function EnquiryDetailPage() {
                 <h3 className="text-sm font-semibold text-foreground mb-3">Customer Specifications</h3>
                 <dl className="grid grid-cols-2 gap-4 text-xs">
                   <div>
-                    <dt className="text-muted-foreground">Estimated Budget</dt>
+                    <dt className="text-muted-foreground">{readOnly ? 'Quotation amount' : 'Estimated Budget'}</dt>
                     <dd className="font-semibold text-foreground text-sm font-mono mt-0.5">{enquiry.budget}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Acquisition Channel</dt>
+                    <dt className="text-muted-foreground">{readOnly ? 'Reference' : 'Acquisition Channel'}</dt>
                     <dd className="font-semibold text-foreground mt-0.5">{enquiry.source}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Assigned Sales Engineer</dt>
+                    <dt className="text-muted-foreground">{readOnly ? 'Designer' : 'Assignee'}</dt>
                     <dd className="font-semibold text-foreground mt-0.5">{enquiry.assignedTo}</dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">Last Updated</dt>
                     <dd className="font-semibold text-foreground mt-0.5">{enquiry.updatedAt}</dd>
                   </div>
+                  {Object.entries(enquiry.details || {}).map(([key, value]) => (
+                    <div key={key}>
+                      <dt className="text-muted-foreground capitalize">{key.replaceAll('_', ' ')}</dt>
+                      <dd className="mt-0.5 whitespace-pre-wrap break-words font-semibold">
+                        {value == null || value === '' ? '—'
+                          : key === 'is_quote_requested' ? (Number(value) ? 'Yes' : 'No')
+                          : key.endsWith('_amount') ? Number(value).toLocaleString('en-IN', { style: 'currency', currency: 'INR' })
+                          : key === 'production_added_at' ? new Date(String(value)).toLocaleString('en-IN')
+                          : String(value)}
+                      </dd>
+                    </div>
+                  ))}
                 </dl>
               </Card>
             </div>
@@ -248,54 +292,28 @@ export function EnquiryDetailPage() {
           {activeTab === 'related' && (
             <Card className="p-5 space-y-3">
               <h3 className="text-sm font-semibold text-foreground">Downstream Department Records</h3>
-              <div className="divide-y divide-border">
-                <div className="flex items-center justify-between py-3">
-                  <div className="flex items-center gap-3">
-                    <PenTool className="size-4 text-dept-designs" />
-                    <div>
-                      <p className="text-xs font-semibold text-foreground">D-619 · Conference Pods CAD Draft</p>
-                      <p className="text-[11px] text-muted-foreground">Design Department · Maya Krishnan</p>
-                    </div>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => navigate('/designs/des-1')}>
-                    View Design
-                  </Button>
-                </div>
-                <div className="flex items-center justify-between py-3">
-                  <div className="flex items-center gap-3">
-                    <FileText className="size-4 text-dept-quotations" />
-                    <div>
-                      <p className="text-xs font-semibold text-foreground">Q-2052 · Quotation (₹8.07L)</p>
-                      <p className="text-[11px] text-muted-foreground">Quotation Department · Approved</p>
-                    </div>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => navigate('/quotations/q-1')}>
-                    View Quote
-                  </Button>
-                </div>
-              </div>
+              {!enquiry.related.length && <p>No linked designs or quotations.</p>}
+              {enquiry.related.map(row => (
+                <Link key={row.id} className="block text-sm text-primary" to={'/' + row.section + '/' + row.id}>
+                  {row.number} · {row.status}
+                </Link>
+              ))}
             </Card>
           )}
 
           {activeTab === 'documents' && (
             <Card className="p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-foreground">Attached Files</h3>
-                <Button variant="outline" size="sm" onClick={() => toast.info('File upload', 'Simulating drag-and-drop…')}>
-                  <Paperclip className="size-3.5" />
-                  <span>Upload File</span>
-                </Button>
-              </div>
-              <div className="divide-y divide-border text-xs">
-                <div className="flex items-center justify-between py-2.5">
-                  <span className="font-medium text-foreground">Architectural_Floorplan_4500sqft.pdf</span>
-                  <span className="text-muted-foreground">4.2 MB</span>
-                </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <span className="font-medium text-foreground">Material_Specification_Brief.docx</span>
-                  <span className="text-muted-foreground">1.1 MB</span>
-                </div>
-              </div>
+              <h3 className="text-sm font-semibold">Attached files</h3>
+              <input type="file" aria-label="Upload enquiry document" disabled={saving} onChange={event => {
+                const file = event.target.files?.[0]
+                if (file) void upload(file)
+                event.target.value = ''
+              }} />
+              {documents.map(file => (
+                <button key={file.id} className="block text-sm text-primary" onClick={() => download(file)}>
+                  {file.file_name}
+                </button>
+              ))}
             </Card>
           )}
 
@@ -320,7 +338,7 @@ export function EnquiryDetailPage() {
                 onChange={(e) => setNotes(e.target.value)}
                 className="w-full h-28 rounded-md border border-input bg-background p-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
               />
-              <Button size="sm" variant="primary" onClick={() => toast.success('Notes saved')}>
+              <Button size="sm" variant="primary" disabled={saving} onClick={saveNotes}>
                 Save Notes
               </Button>
             </Card>
@@ -344,11 +362,11 @@ export function EnquiryDetailPage() {
               </div>
               <div className="flex items-center gap-2 text-muted-foreground">
                 <Mail className="size-4" />
-                <a href={`mailto:${enquiry.email}`} className="hover:underline">{enquiry.email}</a>
+                {enquiry.email ? <a href={`mailto:${enquiry.email}`} className="hover:underline">{enquiry.email}</a> : '—'}
               </div>
               <div className="flex items-center gap-2 text-muted-foreground">
                 <Phone className="size-4" />
-                <span>{enquiry.phone}</span>
+                <span>{enquiry.phone || '—'}</span>
               </div>
             </div>
 
@@ -358,15 +376,15 @@ export function EnquiryDetailPage() {
               </h4>
               <div className="space-y-1.5 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Target Budget:</span>
+                  <span className="text-muted-foreground">{readOnly ? 'Quotation amount' : 'Target budget'}</span>
                   <span className="font-mono font-bold text-foreground">{enquiry.budget}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Lead Source:</span>
+                  <span className="text-muted-foreground">{readOnly ? 'Reference' : 'Lead source'}</span>
                   <span className="text-foreground">{enquiry.source}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Assigned Officer:</span>
+                  <span className="text-muted-foreground">{readOnly ? 'Designer' : 'Assignee'}</span>
                   <span className="text-foreground">{enquiry.assignedTo}</span>
                 </div>
               </div>

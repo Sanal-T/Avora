@@ -183,7 +183,7 @@ export function OperationalRegisters({ rangeId, snapshot }: { rangeId: RangeKey;
                     </td>
                     <td className="p-3 font-mono">{r.confirmed_quotation_no || '—'}</td>
                     <td className="p-3 font-mono">{fmtCurrency(r.quotation_amount)}</td>
-                    <td className="p-3">{r.production_status || '—'}</td>
+                    <td className="p-3">{r.current_workflow_status || r.production_status || '—'}</td>
                   </tr>
                 ))}
               {activeTab === 'complaints' &&

@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../../lib/hooks'
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, ArrowLeft, ArrowUpRight, FileEdit, RefreshCw } from 'lucide-react'
@@ -70,6 +71,7 @@ export function QuotationsListPage() {
       })
   }
 
+  useLiveRefresh(() => fetchQuotations())
   useEffect(() => {
     fetchQuotations(false)
   }, [])

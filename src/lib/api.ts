@@ -257,6 +257,14 @@ export interface SchedulerWorkflowEvent {
 }
 
 export interface Enquiry {
+  site_location?: string | null
+  start_date?: string | null
+  reference?: string | null
+  customer_phone?: string | null
+  customer_email?: string | null
+  remarks?: string | null
+  related_records?: { section: 'designs' | 'quotations'; id: string; number: string; status: string }[]
+  scheduler_details?: Record<string, string | number | boolean | null> | null
   source_status?: string | null
   workflow_history?: SchedulerWorkflowEvent[]
   workflow_stage_statuses?: Record<string, string>
@@ -312,7 +320,7 @@ export interface QuotationEnquiry {
 
 export function isConfirmedWorkflow(status?: string | null) {
   const value = status?.trim().toLowerCase() || ''
-  return value === 'work confirmed' || value === 'quote - confirmed' || /^(production|installation|billing|payment|feedback)( - |$)/.test(value)
+  return value === 'completed' || value === 'work confirmed' || value === 'quote - confirmed' || /^(production|installation|billing|payment|feedback)( - |$)/.test(value)
 }
 
 export function isSentQuotation(item: QuotationEnquiry) {

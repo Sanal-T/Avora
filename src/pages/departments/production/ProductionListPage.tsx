@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../../lib/hooks'
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, ArrowLeft, ArrowUpRight, Calendar, AlertTriangle, RefreshCw } from 'lucide-react'
@@ -6,7 +7,7 @@ import { Button } from '../../../components/ui/Button'
 import { DataTable, type ColumnDef, type QuickFilterTab } from '../../../components/shared/DataTable'
 import { StatusBadge } from '../../../components/shared/StatusBadge'
 import type { MockWorkOrder } from '../../../data/mockData'
-import { productionApi, type WorkOrder } from '../../../lib/api'
+import { productionApi, type ConfirmedProductionRecord, type WorkOrder } from '../../../lib/api'
 import { WorkOrderFormModal } from './WorkOrderFormModal'
 
 function toUiWorkOrder(wo: WorkOrder): MockWorkOrder {
@@ -43,23 +44,52 @@ function toUiWorkOrder(wo: WorkOrder): MockWorkOrder {
   }
 }
 
+type JobRow = MockWorkOrder | {
+  id: string
+  code: string
+  quotationCode: string
+  client: string
+  title: string
+  status: ConfirmedProductionRecord['status_group']
+  stage: string
+  completionRate: null
+  deliveryDate: string
+  leadWorker: string
+  enquiry: string
+}
+
+function toSchedulerJob(row: ConfirmedProductionRecord): JobRow {
+  const enquiry = 'ENQ-' + (row.enquiry_number ?? row.enquiry_id)
+  return {
+    id: row.id,
+    code: row.job_card_no || enquiry,
+    enquiry,
+    quotationCode: row.confirmed_quotation_no || '—',
+    client: row.client_name || '—',
+    title: row.project_name || enquiry,
+    status: row.status_group,
+    stage: row.current_workflow_status || row.production_status || '—',
+    completionRate: null,
+    deliveryDate: '—',
+    leadWorker: '—',
+  }
+}
+
 export function ProductionListPage() {
   const navigate = useNavigate()
-  const [data, setData] = useState<MockWorkOrder[]>([])
+  const [data, setData] = useState<JobRow[]>([])
   const [activeTab, setActiveTab] = useState<string>('all')
   const [loading, setLoading] = useState(false)
   const [workOrderModalOpen, setWorkOrderModalOpen] = useState(false)
 
   const fetchWorkOrders = () => {
-    setLoading(true)
-    productionApi
-      .listWorkOrders({ page_size: 2000 })
-      .then((res) => {
-        if (res.items && res.items.length > 0) {
-          setData(res.items.map(toUiWorkOrder))
-        } else if (res.items) {
-          setData([])
-        }
+    if (!data.length) setLoading(true)
+    Promise.all([
+      productionApi.listWorkOrders({ page_size: 2000 }),
+      productionApi.listProductionEnquiries(),
+    ])
+      .then(([local, scheduler]) => {
+        setData([...(scheduler || []).map(toSchedulerJob), ...local.items.map(toUiWorkOrder)])
       })
       .catch((err) => {
         console.warn('Could not load live work orders from PostgreSQL:', err)
@@ -74,8 +104,10 @@ export function ProductionListPage() {
     fetchWorkOrders()
   }, [])
 
+  useLiveRefresh(fetchWorkOrders, !loading)
+  const openJob = (row: JobRow) => navigate('enquiry' in row ? '/enquiries/' + row.enquiry : '/production/' + row.id)
   const todayStr = new Date().toISOString().slice(0, 10)
-  const isDelayed = (w: MockWorkOrder) =>
+  const isDelayed = (w: JobRow) =>
     w.status === 'delayed' ||
     (w.status !== 'completed' && w.deliveryDate && w.deliveryDate < todayStr && w.deliveryDate !== 'TBD')
 
@@ -93,7 +125,7 @@ export function ProductionListPage() {
       ? data.filter(isDelayed)
       : data.filter((w) => w.status === activeTab)
 
-  const columns: ColumnDef<MockWorkOrder>[] = [
+  const columns: ColumnDef<JobRow>[] = [
     {
       key: 'code',
       header: 'Work Order',
@@ -101,7 +133,7 @@ export function ProductionListPage() {
       cell: (row) => (
         <button
           type="button"
-          onClick={() => navigate(`/production/${row.id}`)}
+          onClick={() => openJob(row)}
           className="font-mono font-bold text-primary hover:underline cursor-pointer"
         >
           {row.code}
@@ -139,7 +171,7 @@ export function ProductionListPage() {
       key: 'completionRate',
       header: 'Fabrication Progress',
       sortable: true,
-      cell: (row) => (
+      cell: (row) => row.completionRate === null ? '—' : (
         <div className="w-28 space-y-1">
           <div className="flex justify-between text-[11px]">
             <span className="text-muted-foreground">Done</span>
@@ -178,7 +210,7 @@ export function ProductionListPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => navigate(`/production/${row.id}`)}
+          onClick={() => openJob(row)}
         >
           View Job
           <ArrowUpRight className="size-3.5 ml-1" />

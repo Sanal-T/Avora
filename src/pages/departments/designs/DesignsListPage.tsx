@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../../lib/hooks'
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, ArrowLeft, ArrowUpRight, RefreshCw } from 'lucide-react'
@@ -36,13 +37,13 @@ function toUiDesign(d: Design): DesignRow {
     enquiryCode: d.enquiry_number || 'Direct',
     title: d.title,
     client: d.enquiry_number ? `Ref: ${d.enquiry_number}` : 'Internal Project',
-    designer: d.assigned_designer_name || 'Design Team',
-    version: `v${versionNum}.0`,
+    designer: d.assigned_designer_name || 'Unassigned',
+    version: d.is_read_only ? '—' : `v${versionNum}.0`,
     status,
     dropReason: d.drop_reason || (status === 'dropped' ? d.remarks : null),
-    dueDate: d.expected_completion_date || (d.created_at || '').slice(0, 10) || 'TBD',
+    dueDate: d.expected_completion_date || 'TBD',
     completionRate,
-    filesCount: d.versions?.length ?? 1,
+    filesCount: d.versions?.length ?? 0,
   }
 }
 
@@ -78,6 +79,7 @@ export function DesignsListPage() {
       })
   }, [])
 
+  useLiveRefresh(() => loadDesigns())
   useEffect(() => {
     loadDesigns(false)
   }, [loadDesigns])

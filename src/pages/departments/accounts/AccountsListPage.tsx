@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../../lib/hooks'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { RefreshCw } from 'lucide-react'
@@ -12,12 +13,11 @@ import { accountsApi, type SchedulerLedgerEntry } from '../../../lib/api'
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 })
 
-function useLedger(ledger: 'purchases' | 'work-confirmed', refresh: number, dateFrom?: string, dateTo?: string) {
+function useLedger(ledger: 'purchases' | 'work-confirmed' | 'billing', refresh: number, dateFrom?: string, dateTo?: string) {
   const [items, setItems] = useState<SchedulerLedgerEntry[] | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     const request = new AbortController()
-    setItems(null)
     setError('')
     accountsApi.listSchedulerLedger(ledger, { dateFrom, dateTo, signal: request.signal })
       .then((rows) => {
@@ -50,6 +50,8 @@ function AccountsLedger({ rangeId }: { rangeId: RangeKey }) {
   const purchases = useLedger('purchases', schedulerRefresh, dates.dateFrom, dates.dateTo)
   const selection = selectPurchases(purchases.items ?? [], filter, view === 'purchases' ? search : '')
   const confirmed = useLedger('work-confirmed', schedulerRefresh, dateFrom, dateTo)
+  const billing = useLedger('billing', schedulerRefresh, dateFrom, dateTo)
+  useLiveRefresh(() => setSchedulerRefresh(value => value + 1))
   const cards = [
     { ledger: 'purchases', title: 'Purchases', label: 'Pending payables', ...purchases, items: purchases.items ? selection.rows : null },
     { ledger: 'work-confirmed', title: 'Work Confirmed', label: 'Pending receivables', ...confirmed },
@@ -102,7 +104,15 @@ function AccountsLedger({ rangeId }: { rangeId: RangeKey }) {
           </Link>
         ))}
       </nav>
-      {view === 'billing' || view === 'payment' ? <WorkflowStageRegister key={view} title={view === 'billing' ? 'Billing' : 'Payment'}
+      {view === 'billing' && <>
+        <h2 className="mb-4 font-semibold">Billing documents</h2>
+        <SchedulerLedgerTable ledger="billing" {...billing} refresh={schedulerRefresh} search={search} setSearch={setSearch} />
+      </>}
+      {view === 'payment' && <>
+        <h2 className="mb-4 font-semibold">Customer payments and balances</h2>
+        <SchedulerLedgerTable ledger="work-confirmed" {...confirmed} refresh={schedulerRefresh} search={search} setSearch={setSearch} />
+      </>}
+      {view === 'billing' || view === 'payment' ? <WorkflowStageRegister key={view} title={view === 'billing' ? 'Billing workflow' : 'Payment workflow'}
         stages={view} dateFrom={dateFrom} dateTo={dateTo} refresh={schedulerRefresh} financialRows={confirmed.items} /> : <>
       <h2 className="mb-4 font-semibold">{active.title}</h2>
       {view === 'purchases' && <PurchaseControls filter={filter} change={setFilter} dates={dates}

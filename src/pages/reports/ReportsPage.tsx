@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../lib/hooks'
 import { useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
 import { PageContainer, PageHeader } from '../../components/shared/PageHeader'
@@ -16,6 +17,8 @@ export function ReportsPage({ rangeId }: { rangeId: RangeKey }) {
   if (dateTo) params.set('date_to', dateTo)
   const query = params.toString()
   const cacheKey = `reports:summary:${query}`
+  const [revision, setRevision] = useState(0)
+  useLiveRefresh(() => setRevision(value => value + 1))
   const [summary, setSummary] = useState<unknown>(() => getCachedData(cacheKey))
   const [loading, setLoading] = useState(() => !getCachedData(cacheKey))
 
@@ -36,7 +39,7 @@ export function ReportsPage({ rangeId }: { rangeId: RangeKey }) {
       })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [cacheKey, dateFrom, dateTo])
+  }, [cacheKey, dateFrom, dateTo, revision])
 
   const downloadCsv = async (endpoint: string) => {
     try {

@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../../lib/hooks'
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
@@ -45,11 +46,15 @@ export function DesignDetailPage() {
   const [dropReason, setDropReason] = useState('')
   const [dropError, setDropError] = useState('')
 
+  const [revision, setRevision] = useState(0)
+  useLiveRefresh(() => setRevision(value => value + 1), Boolean(design?.is_read_only))
+  useEffect(() => {
+    setDesign(undefined)
+    setLoading(true)
+  }, [id])
   useEffect(() => {
     if (!id) return
     let active = true
-    setDesign(undefined)
-    setLoading(true)
     async function loadDesign(reference: string) {
       try {
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference)
@@ -67,7 +72,7 @@ export function DesignDetailPage() {
     }
     void loadDesign(id).catch(() => {})
     return () => { active = false }
-  }, [id])
+  }, [id, revision])
 
   if (loading) {
     return (
