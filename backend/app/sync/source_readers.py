@@ -348,7 +348,9 @@ def read_scheduler_accounts(ledger):
                    vendor_name AS party_name, description, purchase_destination,
                    CASE WHEN purchase_destination = 'Site' THEN site_name END AS site_name,
                    amount, paid_amount AS paid,
-                   GREATEST(amount - COALESCE(paid_amount, 0), 0) AS balance, payment_status AS status,
+                   GREATEST(amount - COALESCE(paid_amount, 0), 0) AS balance,
+                   CASE WHEN amount > 0 AND paid_amount >= amount THEN 'paid'
+                        ELSE payment_status END AS status,
                    NULLIF(trim(bill_date::text), '') AS record_date, NULLIF(trim(due_date::text), '') AS due_date
             FROM public.accounts_purchases
             ORDER BY record_date DESC NULLS LAST, id DESC
