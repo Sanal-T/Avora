@@ -252,7 +252,7 @@ export default function App() {
     const refreshVisible = () => {
       if (!document.hidden && window.location.pathname === '/') refresh(true)
     }
-    const timer = window.setInterval(refreshVisible, 30000)
+    const timer = window.setInterval(refreshVisible, 10000)
     document.addEventListener('visibilitychange', refreshVisible)
     return () => {
       window.clearInterval(timer)

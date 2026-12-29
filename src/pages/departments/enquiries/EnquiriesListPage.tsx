@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../../lib/hooks'
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, ArrowLeft, ArrowUpRight, Phone, Mail, Building, RefreshCw } from 'lucide-react'
@@ -6,35 +7,10 @@ import { Button } from '../../../components/ui/Button'
 import { DataTable, type ColumnDef, type QuickFilterTab } from '../../../components/shared/DataTable'
 import { StatusBadge } from '../../../components/shared/StatusBadge'
 import type { MockEnquiry } from '../../../data/mockData'
-import { enquiryApi, isDroppedWorkflow, type Enquiry } from '../../../lib/api'
+import { toUiEnquiry } from './enquiryView'
+import { enquiryApi } from '../../../lib/api'
 import { getCachedData, invalidateCache, setCachedData } from '../../../lib/cache'
 import { EnquiryFormModal } from './EnquiryFormModal'
-
-function toUiEnquiry(e: Enquiry): MockEnquiry {
-  let uiStatus: MockEnquiry['status'] = 'pending'
-  const s = (e.status || '').toLowerCase()
-  if (isDroppedWorkflow(e.source_status)) uiStatus = 'dropped'
-  else if (s.includes('qualif')) uiStatus = 'qualified'
-  else if (s.includes('convert')) uiStatus = 'converted'
-
-  return {
-    id: e.id,
-    code: e.enquiry_number,
-    customerName: e.customer_name || 'Direct Customer',
-    company: e.customer_company || e.customer_name || 'Individual',
-    email: '',
-    phone: '',
-    requirement: e.requirement_summary,
-    source: e.source || 'Direct',
-    status: uiStatus,
-    sourceStatus: e.source_status,
-    dropReason: uiStatus === 'dropped' ? e.drop_reason : null,
-    budget: e.estimated_budget ? `₹${Number(e.estimated_budget).toLocaleString('en-IN')}` : '₹0',
-    assignedTo: e.assigned_employee_name || 'Unassigned',
-    createdAt: (e.created_at || '').slice(0, 16).replace('T', ' '),
-    updatedAt: (e.updated_at || '').slice(0, 16).replace('T', ' '),
-  }
-}
 
 export function EnquiriesListPage() {
   const navigate = useNavigate()
@@ -69,6 +45,7 @@ export function EnquiriesListPage() {
       })
   }
 
+  useLiveRefresh(() => loadEnquiries())
   useEffect(() => {
     loadEnquiries(false)
   }, [])
@@ -103,12 +80,14 @@ export function EnquiriesListPage() {
     },
     {
       key: 'company',
-      header: 'Company & Contact',
+      header: 'Site / Company & Contact',
       sortable: true,
       cell: (row) => (
         <div>
           <p className="font-semibold text-foreground">{row.company}</p>
           <p className="text-xs text-muted-foreground">{row.customerName}</p>
+          {row.phone && <p className="text-xs">{row.phone}</p>}
+          {row.email && <p className="text-xs">{row.email}</p>}
         </div>
       ),
     },
@@ -146,7 +125,7 @@ export function EnquiriesListPage() {
       key: 'status',
       header: 'Status',
       sortable: true,
-      cell: (row) => <StatusBadge department="enquiries" status={row.status} showIcon />,
+      cell: (row) => row.sourceStatus || <StatusBadge department="enquiries" status={row.status} showIcon />,
     },
     {
       key: 'assignedTo',

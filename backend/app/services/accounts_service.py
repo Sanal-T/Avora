@@ -17,6 +17,7 @@ from app.schemas.accounts import (
     PaymentRead,
 )
 from app.services import audit_service
+from app.sync.source_readers import read_scheduler_finance_totals, uses_scheduler_workflow
 
 VALID_ACCOUNTS_STATUSES = [
     "Not Sent to Accounts",
@@ -419,7 +420,9 @@ def get_accounts_summary(db: Session) -> AccountsSummaryResponse:
     outstanding_balance = stats[9] if stats else Decimal("0.00")
     collection_rate = round(float(total_received / total_invoiced) * 100.0, 1) if total_invoiced > Decimal("0.00") else 0.0
 
+    scheduler = read_scheduler_finance_totals() if uses_scheduler_workflow(db) else None
     return AccountsSummaryResponse(
+        scheduler_all_time=scheduler._asdict() if scheduler else None,
         total_accounts_records=stats[0] if stats else 0,
         invoices_pending=stats[1] if stats else 0,
         invoices_generated=stats[2] if stats else 0,

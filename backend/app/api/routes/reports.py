@@ -40,15 +40,16 @@ def export_enquiries_csv(
 
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Enquiry Number", "Customer", "Status", "Priority", "Estimated Budget", "Created At"])
+    writer.writerow(["Enquiry Number", "Customer", "Status", "Priority", "Estimated Budget", "Created At", "Start Date", "Workflow Status", "Site", "Designer", "Reference"])
     for e in items:
         csv_row(writer, [
             e.enquiry_number,
             e.customer_name or "N/A",
             e.status,
             e.priority,
-            str(e.estimated_budget or 0),
+            str(e.estimated_budget) if e.estimated_budget is not None else "",
             e.created_at.isoformat() if e.created_at else "",
+            e.start_date, e.source_status, e.site_location, e.assigned_employee_name, e.reference,
         ])
 
     return Response(
@@ -102,7 +103,7 @@ def export_production_csv(
     if uses_scheduler_workflow(db):
         for row in read_original_production(date_from, date_to, workflow_only=True):
             csv_row(writer, [row["job_card_no"] or f"ENQ-{row['enquiry_number']}", row["project_name"],
-                             row["client_name"], row["production_status"], "", "", ""])
+                             row["client_name"], row["current_workflow_status"] or row["production_status"], "", "", ""])
     for w in items:
         if not in_range(w.created_at.date(), date_from, date_to):
             continue

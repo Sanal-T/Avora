@@ -162,7 +162,10 @@ class SyncWorker:
             ):
                 return
             if not row:
-                row = SyncQuotation(source_system=ev.source_system, source_pk=pk)
+                row = SyncQuotation(
+                    id=uuid.uuid5(uuid.NAMESPACE_URL, f"avora/{ev.source_system}/{tbl}/{pk}"),
+                    source_system=ev.source_system, source_pk=pk,
+                )
                 db.add(row)
 
             row.source_record_version = ver
@@ -243,7 +246,10 @@ class SyncWorker:
             ):
                 return
             if not row:
-                row = SyncEnquiry(source_system=ev.source_system, source_pk=pk)
+                row = SyncEnquiry(
+                    id=uuid.uuid5(uuid.NAMESPACE_URL, f"avora/{ev.source_system}/{tbl}/{pk}"),
+                    source_system=ev.source_system, source_pk=pk,
+                )
                 db.add(row)
 
             row.source_record_version = ver
@@ -339,7 +345,10 @@ class SyncWorker:
             ):
                 return
             if not row:
-                row = SyncDesignTask(source_system=ev.source_system, source_pk=pk)
+                row = SyncDesignTask(
+                    id=uuid.uuid5(uuid.NAMESPACE_URL, f"avora/{ev.source_system}/{tbl}/{pk}"),
+                    source_system=ev.source_system, source_pk=pk,
+                )
                 db.add(row)
 
             row.source_record_version = ver
@@ -534,7 +543,10 @@ class SyncWorker:
             ):
                 return
             if not row:
-                row = SyncComplaint(source_system=ev.source_system, source_pk=pk)
+                row = SyncComplaint(
+                    id=uuid.uuid5(uuid.NAMESPACE_URL, f"avora/{ev.source_system}/{tbl}/{pk}"),
+                    source_system=ev.source_system, source_pk=pk,
+                )
                 db.add(row)
 
             row.source_record_version = ver

@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../lib/hooks'
 import { WorkflowStageRegister } from './WorkflowStageRegister'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -248,21 +249,12 @@ export function DepartmentDashboardPage({
     return () => { active = false }
   }, [showProductionCalendar, refreshTrigger])
 
-  useEffect(() => {
-    if (departmentId !== 'production' && departmentId !== 'quotations') return
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') setRefreshTrigger((prev) => prev + 1)
-    }
-    document.addEventListener('visibilitychange', refreshWhenVisible)
-    return () => document.removeEventListener('visibilitychange', refreshWhenVisible)
-  }, [departmentId])
+  useLiveRefresh(() => setRefreshTrigger(value => value + 1), pagedRegister && !refreshingRecords)
 
   useEffect(() => {
     if (departmentId !== 'quotations' || (quotationTab !== 'overview' && !showSentToCustomer)) return
     const controller = new AbortController()
-    setCustomerLoadState('loading')
-    setCustomerEnquiries([])
-    setConfirmedEnquiries([])
+    if (!refreshTrigger) setCustomerLoadState('loading')
     enquiryApi.listQuotationEnquiries(dateFrom, dateTo, controller.signal)
       .then((items) => {
         if (controller.signal.aborted) return
@@ -300,7 +292,7 @@ export function DepartmentDashboardPage({
     setProductionEnquiryError(false)
     setProductionEnquiries([])
 
-    productionApi.listConfirmedWork()
+    productionApi.listConfirmedWork(dateFrom, dateTo)
       .then((items) => {
         if (active) {
           setProductionEnquiries(items.filter((item) =>
@@ -316,7 +308,7 @@ export function DepartmentDashboardPage({
       })
 
     return () => { active = false }
-  }, [showSentToProduction, refreshTrigger])
+  }, [showSentToProduction, dateFrom, dateTo, refreshTrigger])
 
   const sentRows = useMemo(() => {
     if (showSentToCustomer) {
@@ -406,7 +398,7 @@ export function DepartmentDashboardPage({
       if (cached.feedbackFiles) setFeedbackFiles(cached.feedbackFiles)
       if (cached.rawProduction) setRawProduction(cached.rawProduction)
       setLoadingRecords(false)
-    } else {
+    } else if (!isManualRefresh) {
       setLoadingRecords(true)
     }
     setLoadError(null)
@@ -436,8 +428,8 @@ export function DepartmentDashboardPage({
             dropReason: uiStatus === 'dropped' ? e.drop_reason || undefined : undefined,
             status: uiStatus,
             sourceStatus: e.source_status || undefined,
-            date: (e.created_at || '').slice(0, 10),
-            budget: e.estimated_budget
+            date: (e.start_date || e.created_at || '').slice(0, 10),
+            budget: e.estimated_budget != null
               ? `₹${Number(e.estimated_budget).toLocaleString('en-IN')}`
               : undefined,
             assignedTo: e.assigned_employee_name || 'Unassigned',
@@ -467,7 +459,7 @@ export function DepartmentDashboardPage({
             priority: d.priority || 'Medium',
             siteLocation: d.site_location || '-',
             approvalStatus: d.approval_status || 'Pending',
-            link: d.source_enquiry_id ? undefined : `/designs/${d.id}`,
+            link: d.source_enquiry_id ? `/enquiries/${d.id}` : `/designs/${d.id}`,
             sourceStatus: d.source_status || undefined,
             schedulerLink: d.source_enquiry_id ? schedulerEnquiryUrl(d.source_enquiry_id) : undefined,
           }
@@ -531,7 +523,7 @@ export function DepartmentDashboardPage({
             record.remarks?.trim(),
           ].filter(Boolean).join(' · '),
           status: record.status_group,
-          sourceStatus: record.production_status?.trim(),
+          sourceStatus: record.current_workflow_status?.trim() || record.production_status?.trim(),
           date: record.record_date || record.job_card_date || record.source_created_at?.slice(0, 10),
           addedAt: record.added_at,
           schedulerLink: record.enquiry_id ? schedulerEnquiryUrl(record.enquiry_id) : undefined,
@@ -562,7 +554,7 @@ export function DepartmentDashboardPage({
           id: f.id,
           code: `FB-${f.id.slice(0, 4).toUpperCase()}`,
           title: f.customer_company || f.customer_name || 'Client',
-          subtitle: f.comments || 'Feedback entry',
+          subtitle: f.comments || f.complaints || 'Feedback entry',
           status: (f.status || '').toLowerCase().includes('await') ? 'awaiting' : 'received',
           date: (f.received_at || f.created_at || '').slice(0, 10),
           link: `/feedback/${f.id}`,

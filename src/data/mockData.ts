@@ -88,9 +88,9 @@ export type UiFeedback = {
   workOrderCode: string
   client: string
   category: 'Quality' | 'Timeliness' | 'Communication' | 'Installation' | 'Pricing'
-  rating: number
+  rating: number | null
   status: 'received' | 'awaiting'
-  sentiment: 'positive' | 'neutral' | 'negative'
+  sentiment: 'positive' | 'neutral' | 'negative' | null
   comments: string
   date: string
 }

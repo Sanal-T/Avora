@@ -15,6 +15,8 @@ from app.api.router import api_router
 from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.services import notification_service
+from app.sync.config import get_sync_config
+from app.sync.worker import SyncWorker
 from app.sync.google_feedback import import_google_feedback
 from app.sync.video_feedback import import_video_feedback
 
@@ -77,10 +79,25 @@ async def _video_feedback_loop() -> None:
         await asyncio.sleep(60)
 
 
+async def _sync_loop() -> None:
+    worker = SyncWorker()
+    while True:
+        delay = worker.config.sync_poll_interval_seconds
+        try:
+            results = await asyncio.to_thread(worker.poll_all_once)
+            if any(result["processed"] and result["pending"] > 0 for result in results.values()):
+                delay = 0
+        except Exception as exc:
+            logger.warning("External sync will retry (%s)", type(exc).__name__)
+        await asyncio.sleep(delay)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     tasks = []
     if settings.app_env.lower() != "test":
+        if get_sync_config().sync_embedded and settings.database_url.startswith("postgres"):
+            tasks.append(asyncio.create_task(_sync_loop()))
         if settings.enable_background_reminders:
             tasks.append(asyncio.create_task(_reminder_scheduler_loop()))
         if settings.google_feedback_credentials_file:

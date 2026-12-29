@@ -24,7 +24,7 @@ export function WorkflowStageRegister({ title, stages, dateFrom, dateTo, refresh
   const pageSize = 20
   useEffect(() => {
     const controller = new AbortController()
-    setLoading(true)
+    if (!refresh) setLoading(true)
     setError('')
     enquiryApi.list({
       page, page_size: pageSize, date_from: dateFrom, date_to: dateTo, search: search || undefined,
@@ -60,7 +60,10 @@ export function WorkflowStageRegister({ title, stages, dateFrom, dateTo, refresh
                 <td className="p-2"><Link className="text-primary hover:underline font-medium" to={'/enquiries/' + record.id}>{record.enquiry_number}</Link></td>
                 <td className="p-2">{record.requirement_summary}</td><td className="p-2">{record.customer_name || '—'}</td>
                 <td className="p-2">{stageStatuses.join(' · ') || '—'}</td><td className="p-2">{record.source_status || '—'}</td>
-                {financialRows !== undefined && <><td className="p-2">{formatMoney(ledger?.amount)}</td><td className="p-2">{formatMoney(ledger?.paid)}</td><td className="p-2">{formatMoney(ledger?.balance)}</td></>}
+                {financialRows !== undefined && !ledger && <td colSpan={3} className="p-2 text-muted-foreground">
+                  {record.scheduler_work_id ? 'Job unavailable in this date range' : 'No linked job'}
+                </td>}
+                {ledger && <><td className="p-2">{formatMoney(ledger.amount)}</td><td className="p-2">{formatMoney(ledger.paid)}</td><td className="p-2">{formatMoney(ledger.balance)}</td></>}
               </tr>
             })}
           </tbody>

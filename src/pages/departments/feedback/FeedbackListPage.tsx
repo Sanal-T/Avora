@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../../lib/hooks'
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -38,9 +39,10 @@ function toUiFeedback(f: Feedback): MockFeedback {
     status = 'awaiting'
   }
 
-  const rating = f.rating ?? 5
+  const rating = f.rating ?? null
   let sentiment: MockFeedback['sentiment'] = 'positive'
-  if (rating < 3) sentiment = 'negative'
+  if (rating == null) sentiment = null
+  else if (rating < 3) sentiment = 'negative'
   else if (rating === 3) sentiment = 'neutral'
 
   return {
@@ -52,7 +54,7 @@ function toUiFeedback(f: Feedback): MockFeedback {
     rating,
     status,
     sentiment,
-    comments: f.comments || (st === 'awaiting' ? 'Survey link issued, awaiting customer response' : 'No comments provided'),
+    comments: f.comments || f.complaints || '—',
     date: (f.received_at || f.created_at || '').slice(0, 10),
   }
 }
@@ -104,6 +106,7 @@ export function FeedbackListPage() {
     }
   }, [])
 
+  useLiveRefresh(() => loadFeedback())
   useEffect(() => {
     loadFeedback()
   }, [loadFeedback])
@@ -209,7 +212,7 @@ export function FeedbackListPage() {
           <span className="text-xs text-muted-foreground italic flex items-center gap-1">
             <Clock className="size-3" /> Awaiting reply
           </span>
-        ) : (
+        ) : row.rating == null ? <span>—</span> : (
           <div className="flex items-center gap-1 font-mono font-bold text-xs text-foreground">
             <Star className="size-3.5 fill-warning text-warning" />
             <span>{row.rating} / 5</span>

@@ -103,3 +103,21 @@ export function useTheme() {
 
   return { theme, setTheme: apply, toggle: () => apply(theme === 'dark' ? 'light' : 'dark') }
 }
+
+/** Refresh visible registers without remounting forms or resetting filters. */
+export function useLiveRefresh(refresh: () => void, enabled = true) {
+  const latest = useRef(refresh)
+  useEffect(() => { latest.current = refresh }, [refresh])
+  useEffect(() => {
+    if (!enabled) return
+    const update = () => {
+      if (!document.hidden) latest.current()
+    }
+    const timer = window.setInterval(update, 10000)
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [enabled])
+}

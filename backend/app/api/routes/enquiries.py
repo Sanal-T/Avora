@@ -6,9 +6,13 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_active_user, get_db, require_roles
 from app.models.auth import User
+from app.models.design import Design
+from app.models.quotation import Quotation
 from app.schemas.enquiry import EnquiryCreate, EnquiryListResponse, EnquiryRead, EnquiryStatusUpdate, EnquirySummaryResponse, EnquiryUpdate
 from app.services import enquiry_service
 
+from app.api.routes.accounts import FINANCE_VIEW_ROLES
+from app.sync.source_readers import ENQUIRY_FINANCE
 from app.sync.mirror_readers import list_sync_enquiries_as_read
 
 router = APIRouter()
@@ -67,15 +71,32 @@ def get_enquiry(
     current_user: Annotated[User, Depends(get_current_active_user)],
 ) -> EnquiryRead:
     try:
-        enquiry = enquiry_service.get_enquiry(db, enquiry_id)
+        enquiry = enquiry_service.get_enquiry(db, enquiry_id, for_update=False)
     except HTTPException as exc:
         if exc.status_code != 404:
             raise
-        record = next((row for row in list_sync_enquiries_as_read(db) if row.id == enquiry_id), None)
+        record = next((row for row in list_sync_enquiries_as_read(db, enquiry_id=enquiry_id) if row.id == enquiry_id), None)
         if record is None:
             raise
+        if record.scheduler_details and not (current_user.is_superuser or any(
+            role.name in FINANCE_VIEW_ROLES for role in current_user.roles
+        )):
+            for key in ENQUIRY_FINANCE:
+                record.scheduler_details.pop(key, None)
         return record
-    return enquiry_service._to_enquiry_read(enquiry)
+    result = enquiry_service._to_enquiry_read(enquiry)
+    for model, number, section in (
+        (Design, Design.design_number, "designs"),
+        (Quotation, Quotation.quotation_number, "quotations"),
+    ):
+        rows = db.query(model.id, number, model.status).filter(
+            model.enquiry_id == enquiry_id, model.is_deleted.is_(False)
+        ).order_by(number)
+        result.related_records.extend(
+            {"section": section, "id": str(key), "number": label, "status": state}
+            for key, label, state in rows
+        )
+    return result
 
 
 @router.patch("/{enquiry_id}", response_model=EnquiryRead)

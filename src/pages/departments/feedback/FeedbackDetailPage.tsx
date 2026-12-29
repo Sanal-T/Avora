@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../../lib/hooks'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
@@ -152,6 +153,15 @@ export function FeedbackDetailPage() {
   useEffect(() => {
     fetchFeedback()
   }, [fetchFeedback])
+
+  useLiveRefresh(() => {
+    if (id) feedbackApi.getFeedback(id)
+      .then(next => {
+        setError(null)
+        setFeedback(current => current?.id === next.id ? next : current)
+      })
+      .catch(() => setError('Unable to refresh this complaint.'))
+  }, Boolean(feedback?.is_read_only))
 
   const handleMarkReceived = async (e: React.FormEvent) => {
     e.preventDefault()

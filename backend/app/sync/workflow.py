@@ -43,7 +43,7 @@ def stage_status(row, stage):
 
 def is_confirmed(value):
     normalized = normalize_status(value)
-    return normalized == "quote - confirmed" or stage_of(normalized) in STAGES[7:]
+    return normalized in {"quote - confirmed", "completed"} or stage_of(normalized) in STAGES[7:]
 
 
 def is_dropped(value):

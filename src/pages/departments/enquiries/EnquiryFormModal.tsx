@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Dialog } from '../../../components/ui/Dialog'
 import { Input } from '../../../components/ui/Input'
 import { Select } from '../../../components/ui/Select'
@@ -6,7 +6,7 @@ import { Textarea } from '../../../components/ui/Textarea'
 import { Button } from '../../../components/ui/Button'
 import { toast } from '../../../lib/toast'
 import type { MockEnquiry } from '../../../data/mockData'
-import { customerApi, enquiryApi } from '../../../lib/api'
+import { customerApi, designApi, enquiryApi } from '../../../lib/api'
 
 export function EnquiryFormModal({
   open,
@@ -25,6 +25,15 @@ export function EnquiryFormModal({
   const [budget, setBudget] = useState('')
   const [source, setSource] = useState('Website')
   const [assignedTo, setAssignedTo] = useState('')
+  const [designers, setDesigners] = useState<{ id: string; name: string }[]>([])
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    designApi.listDesigners()
+      .then(rows => { if (active) setDesigners(rows) })
+      .catch(() => { if (active) toast.error('Could not load designers') })
+    return () => { active = false }
+  }, [open])
   const [loading, setLoading] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
@@ -75,6 +84,7 @@ export function EnquiryFormModal({
       // 3. Create enquiry in PostgreSQL
       const createdEnquiry = await enquiryApi.create({
         customer_id: customerId,
+        assigned_employee_id: assignedTo || null,
         requirement_summary: requirement.trim(),
         estimated_budget: numericBudget,
         source: source || 'Direct',
@@ -91,7 +101,7 @@ export function EnquiryFormModal({
         requirement: requirement.trim(),
         budget: budget.startsWith('₹') ? budget : `₹${budget}`,
         source,
-        assignedTo,
+        assignedTo: createdEnquiry.assigned_employee_name || 'Unassigned',
         status: 'pending',
         createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
         updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
@@ -108,6 +118,7 @@ export function EnquiryFormModal({
       setPhone('')
       setRequirement('')
       setBudget('')
+      setAssignedTo('')
     } catch (err: any) {
       toast.error('Failed to Save Enquiry', err.message || 'Database error occurred while saving enquiry.')
     } finally {
@@ -198,9 +209,8 @@ export function EnquiryFormModal({
             value={assignedTo}
             onChange={(e) => setAssignedTo(e.target.value)}
             options={[
-              { value: 'Vikram Patel', label: 'Vikram Patel' },
-              { value: 'Priya Sundaram', label: 'Priya Sundaram' },
-              { value: 'Maya Krishnan', label: 'Maya Krishnan' },
+              { value: '', label: 'Unassigned' },
+              ...designers.map(designer => ({ value: designer.id, label: designer.name })),
             ]}
           />
         </div>

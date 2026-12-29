@@ -10,10 +10,23 @@ from app.sync.mapper import extract_selected_quotation_option, parse_date, parse
 from app.models.sync_mirrors import SyncComplaint, SyncDesignTask, SyncEnquiry, SyncQuotation
 
 
+ENQUIRY_DETAILS = (
+    "department", "sub_category", "target_date", "site_visit_date", "site_supervisor_name",
+    "design_assigned_date", "design_approved_date", "linked_task_id", "linked_task_title",
+    "is_quote_requested", "quote_done_date", "quotation_number", "linked_quotation_id",
+    "job_card_no", "job_card_date", "production_added_at", "follow_up_date", "follow_up_notes",
+    "created_by_name", "remarks",
+)
+ENQUIRY_FINANCE = (
+    "design_advance_status", "design_advance_amount", "execution_advance_status",
+    "execution_advance_amount", "final_balance_amount",
+)
+
+
 # Table names, date expressions, and selectable columns are application constants.
 SOURCES = {
     SyncDesignTask: ("tasks", "task_date", "status, deadline_at", "title, description, priority, user_id, total_active_seconds, completed_at, reason", ("title", "description", "reason")),
-    SyncEnquiry: ("enquiries_register", "start_date", "status", "sl_no, department, sub_category, project_name, quotation_amount, priority, target_date, remarks, client_name, site_location, designer_name, quotation_number, job_card_no, linked_task_id", ("project_name", "client_name", "quotation_number", "job_card_no", "sl_no")),
+    SyncEnquiry: ("enquiries_register", "start_date", "status", "sl_no, department, sub_category, project_name, client_phone, client_email, quotation_amount, priority, target_date, remarks, client_name, site_location, designer_name, quotation_number, job_card_no, linked_task_id", ("project_name", "client_name", "client_phone", "client_email", "designer_name", "site_location", "quotation_number", "job_card_no", "sl_no")),
     SyncQuotation: ("quotations", "quote_date", "status, approval_status, grand_total", "quote_no, quote_id, quote_version, project_name, client_name, place, approved_at, rounded_total, tax_percent, tax_amount, active_option_index, options", ("quote_no", "quote_id", "project_name", "client_name")),
     SyncComplaint: ("complaints_register", "complaint_date", "status", "sl_no, category, complaint_details, rectified_by, resolution_notes, rectified_date, client_name, client_phone, linked_task_title", ("category",)),
 }
@@ -42,7 +55,7 @@ def uses_scheduler_workflow(db):
     return uses_original_databases(db) and source_enabled(SOURCE_SCHEDULER)
 
 
-def read_original_rows(db, model, date_from, date_to, *, records=False, search=None, include_details=False, offset=0, limit=None, source_status=None, quotation_id=None):
+def read_original_rows(db, model, date_from, date_to, *, records=False, search=None, include_details=False, offset=0, limit=None, source_status=None, quotation_id=None, enquiry_id=None):
     table, day, summary_fields, record_fields, searchable = SOURCES[model]
     system = SOURCE_QUOTATIONS if model is SyncQuotation else SOURCE_SCHEDULER
     if not source_enabled(system):
@@ -50,17 +63,19 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
     fields = f"id, {day}, created_at, updated_at, {summary_fields}"
     filters = ["NOT COALESCE(is_break, false)"] if model is SyncDesignTask else []
     params = {}
-    if quotation_id is not None and model is SyncQuotation:
+    record_id = quotation_id if model is SyncQuotation else enquiry_id
+    if record_id is not None:
         # Older links use mirror IDs. New source-only rows use deterministic UUIDs.
-        pk = db.query(model.source_pk).filter(model.id == quotation_id, model.source_system == system).scalar()
+        pk = db.query(model.source_pk).filter(model.id == record_id, model.source_system == system).scalar()
         if pk is None:
             with source_engine(system).connect() as conn:
-                pk = next((key for key in conn.scalars(text("SELECT id FROM public.quotations"))
-                           if uuid5(NAMESPACE_URL, f"avora/{system}/{table}/{key}") == quotation_id), None)
+                pk = next((key for key in conn.scalars(text(f"SELECT id FROM public.{table}"))
+                           if uuid5(NAMESPACE_URL, f"avora/{system}/{table}/{key}") == record_id), None)
         if pk is None:
             return []
         filters.append("id = :pk")
         params["pk"] = pk
+    if quotation_id is not None and model is SyncQuotation:
         fields += """, site_address, contact_number, designer_name, estimator_name, category,
             category_ref_no, specification, work_description, terms_conditions, approval_notes,
             approved_by, material_items, material_total, expenses, expenses_total, frame_items,
@@ -77,7 +92,7 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
         params["source_status"] = source_status
     for bound, op, value in (("start", ">=", date_from), ("end", "<=", date_to)):
         if value:
-            filters.append(f"COALESCE({day}::date, created_at::date) {op} :{bound}")
+            filters.append(f"COALESCE(NULLIF(trim({day}::text), '')::date, NULLIF(trim(created_at::text), '')::date) {op} :{bound}")
             params[bound] = value
     # JSON lookup also supports Scheduler instances awaiting the additive migration.
     drop_reason = "CASE WHEN lower(trim(status)) IN ('dropped', 'drop works', 'quote - dropped') THEN to_jsonb(enquiries_register)->>'drop_reason' END"
@@ -87,6 +102,13 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
         fields += ", " + record_fields
         if model is SyncEnquiry:
             fields += f", {drop_reason} AS drop_reason, design_assigned_date, design_approved_date, linked_work_confirmed_id, job_card_date"
+            fields += """, to_jsonb(enquiries_register)->>'reference' AS reference"""
+            if include_details:
+                fields += """, to_jsonb(enquiries_register) AS scheduler_data,
+                    CASE WHEN linked_task_id IS NOT NULL THEN
+                      COALESCE((SELECT t.status FROM public.tasks t WHERE t.id = enquiries_register.linked_task_id),
+                               'Missing task in Scheduler')
+                    END AS linked_task_status"""
         if model is SyncQuotation and include_details:
             fields += ", quotation_line_items, products"
     if search:
@@ -116,7 +138,10 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
         cols = [model.source_pk, model.id, model.last_synced_at]
         if hasattr(model, "avora_customer_id"):
             cols.append(model.avora_customer_id)
-        identities = {r[0]: r for r in db.query(*cols).filter(model.source_system == system).all()}
+        identity_query = db.query(*cols).filter(model.source_system == system)
+        if record_id is not None:
+            identity_query = identity_query.filter(model.id == record_id)
+        identities = {r[0]: r for r in identity_query.all()}
     result = []
     for data in raw:
         pk = str(data["id"])
@@ -154,6 +179,11 @@ def read_original_rows(db, model, date_from, date_to, *, records=False, search=N
                             row.selected_option_items = candidate
                             break
         if model is SyncEnquiry:
+            if include_details:
+                source = data["scheduler_data"]
+                row.scheduler_details = {key: source.get(key) for key in ENQUIRY_DETAILS + ENQUIRY_FINANCE}
+                if source.get("linked_task_id") is not None:
+                    row.scheduler_details["linked_task_status"] = data["linked_task_status"]
             if data.get("linked_task_id") is not None:
                 row.linked_task_source_pk = str(data["linked_task_id"])
             if data.get("linked_work_confirmed_id") is not None:
@@ -318,7 +348,9 @@ def read_scheduler_accounts(ledger):
                    vendor_name AS party_name, description, purchase_destination,
                    CASE WHEN purchase_destination = 'Site' THEN site_name END AS site_name,
                    amount, paid_amount AS paid,
-                   GREATEST(amount - COALESCE(paid_amount, 0), 0) AS balance, payment_status AS status,
+                   GREATEST(amount - COALESCE(paid_amount, 0), 0) AS balance,
+                   CASE WHEN amount > 0 AND paid_amount >= amount THEN 'paid'
+                        ELSE payment_status END AS status,
                    NULLIF(trim(bill_date::text), '') AS record_date, NULLIF(trim(due_date::text), '') AS due_date
             FROM public.accounts_purchases
             ORDER BY record_date DESC NULLS LAST, id DESC

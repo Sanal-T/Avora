@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../../lib/hooks'
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
@@ -50,6 +51,17 @@ export function QuotationDetailPage() {
     void load()
     return () => { current = false }
   }, [id])
+
+  useLiveRefresh(() => {
+    if (!quotation) return
+    const selected = quotation.option_index
+    const custom = selected !== quotation.saved_option_index
+    const suffix = custom ? '?option_index=' + selected : ''
+    apiFetch<Quotation>('/api/quotations/' + quotation.id + suffix)
+      .then(next => setQuotation(current =>
+        current?.id === next.id && current.option_index === selected ? next : current))
+      .catch(() => {})
+  }, Boolean(quotation?.is_read_only && !switching && !approving && !converting))
 
   async function selectOption(index: number) {
     if (!quotation || switching || index === quotation.option_index) return

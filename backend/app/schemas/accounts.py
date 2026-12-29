@@ -96,7 +96,16 @@ class AccountsListResponse(BaseModel):
     page_size: int
 
 
+class SchedulerFinanceTotals(BaseModel):
+    jobs: int
+    advances: Decimal
+    receivables: Decimal
+    purchase_count: int
+    payables: Decimal
+
+
 class AccountsSummaryResponse(BaseModel):
+    scheduler_all_time: SchedulerFinanceTotals | None = None
     total_accounts_records: int
     invoices_pending: int
     invoices_generated: int
