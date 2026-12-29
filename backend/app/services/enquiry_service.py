@@ -66,6 +66,8 @@ def _to_enquiry_read(enquiry: Enquiry, include_history: bool = True) -> EnquiryR
         converted_at=enquiry.converted_at,
         created_at=enquiry.created_at,
         updated_at=enquiry.updated_at,
+        customer_phone=enquiry.customer.phone if enquiry.customer else None,
+        customer_email=enquiry.customer.email if enquiry.customer else None,
         customer_name=enquiry.customer.name if enquiry.customer else None,
         customer_company=enquiry.customer.company_name if enquiry.customer else None,
         assigned_employee_name=f"{enquiry.assigned_employee.first_name} {enquiry.assigned_employee.last_name}" if enquiry.assigned_employee else None,
@@ -148,7 +150,7 @@ def list_enquiries(
     return total, combined[start : start + page_size]
 
 
-def get_enquiry(db: Session, enquiry_id: uuid.UUID) -> Enquiry:
+def get_enquiry(db: Session, enquiry_id: uuid.UUID, *, for_update: bool = True) -> Enquiry:
     enquiry = (
         db.query(Enquiry)
         .options(
@@ -160,7 +162,7 @@ def get_enquiry(db: Session, enquiry_id: uuid.UUID) -> Enquiry:
         .first()
     )
     if not enquiry:
-        if db.query(SyncEnquiry.id).filter(SyncEnquiry.id == enquiry_id).first():
+        if for_update and db.query(SyncEnquiry.id).filter(SyncEnquiry.id == enquiry_id).first():
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="This enquiry is a read-only mirror from Designer Task Scheduler.",

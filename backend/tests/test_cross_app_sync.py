@@ -758,6 +758,13 @@ def test_fastapi_readonly_enforcement_and_status_endpoints(sync_env, monkeypatch
         assert r_dept_enq.json()["total"] >= 1
         assert all(item["is_read_only"] for item in r_dept_enq.json()["items"])
 
+        enquiry = r_dept_enq.json()["items"][0]
+        detail = client.get(f"/api/enquiries/{enquiry['id']}", headers=headers)
+        assert detail.status_code == 200
+        assert detail.json()["is_read_only"]
+        assert detail.json()["source_status"] == enquiry["source_status"]
+        assert client.patch(f"/api/enquiries/{enquiry['id']}", headers=headers, json={"remarks": "blocked"}).status_code == 403
+
         r_dept_q = client.get("/api/quotations", headers=headers)
         assert r_dept_q.status_code == 200
         q_417_dept = next(i for i in r_dept_q.json()["items"] if i["quotation_number"] == "417-V5")

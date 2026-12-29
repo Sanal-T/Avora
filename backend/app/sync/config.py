@@ -30,6 +30,7 @@ class SyncConfig(BaseSettings):
     quotations_sync_database_url: str = (
         "postgresql+psycopg2://postgres:postgres@127.0.0.1:5432/quotations_software"
     )
+    sync_embedded: bool = False
     sync_enable_scheduler: bool = True
     sync_enable_quotations: bool = True
     sync_poll_interval_seconds: float = 5.0

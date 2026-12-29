@@ -61,6 +61,13 @@ class EnquiryRead(EnquiryBase):
     workflow_history: list[dict] = []
     workflow_stage_statuses: dict[str, str] = {}
     workflow_review_required: bool = False
+    site_location: str | None = None
+    start_date: date | None = None
+    reference: str | None = None
+    customer_phone: str | None = None
+    customer_email: str | None = None
+    related_records: list[dict[str, str]] = Field(default_factory=list)
+    scheduler_details: dict[str, str | int | float | bool | None] | None = None
     scheduler_work_id: str | None = None
     drop_reason: str | None = None
     rejection_reason: str | None = None

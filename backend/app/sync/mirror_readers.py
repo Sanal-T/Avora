@@ -14,7 +14,7 @@ from app.models.sync_mirrors import (
 )
 from app.sync.source_readers import original_staff_names, read_original_production, read_original_rows, uses_original_databases
 from app.sync.mapper import parse_date, parse_decimal
-from uuid import uuid5
+from uuid import UUID, uuid5
 from app.sync.quotation_details import option_view, quotation_sections, records
 from app.sync.workflow import normalize_status, stage_of, is_confirmed, is_dropped, design_history_status, stage_status, STAGES
 from app.schemas.design import DesignRead
@@ -112,9 +112,11 @@ def list_sync_enquiries_as_read(
     search: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    enquiry_id: UUID | None = None,
 ) -> list[EnquiryRead]:
     if uses_original_databases(db):
-        rows = read_original_rows(db, SyncEnquiry, date_from, date_to, records=True, search=search)
+        rows = read_original_rows(db, SyncEnquiry, date_from, date_to, records=True, search=search,
+                                  include_details=enquiry_id is not None, enquiry_id=enquiry_id)
     else:
         q = db.query(SyncEnquiry).filter(SyncEnquiry.is_deleted.is_(False))
         if date_from:
@@ -162,7 +164,12 @@ def list_sync_enquiries_as_read(
                 created_at=ts,
                 updated_at=r.source_updated_at or r.last_synced_at or ts,
                 customer_name=r.client_name,
-                customer_company=r.site_location,
+                site_location=r.site_location,
+                start_date=parse_date(r.start_date),
+                reference=r.reference,
+                customer_phone=r.client_phone,
+                customer_email=r.client_email,
+                scheduler_details=getattr(r, "scheduler_details", None),
                 assigned_employee_name=r.designer_name,
                 status_history=[],
             )
@@ -588,7 +595,7 @@ def get_sync_production_counts(
     db: Session, date_from: date | None = None, date_to: date | None = None
 ) -> dict[str, int]:
     if uses_original_databases(db):
-        statuses = [map_sync_production_status(row["production_status"], row.get("current_workflow_status")) for row in read_original_production(date_from, date_to)]
+        statuses = [map_sync_production_status(row["production_status"], row.get("current_workflow_status")) for row in read_original_production(date_from, date_to, workflow_only=True)]
     else:
         q = db.query(SyncWorkConfirmed).filter(SyncWorkConfirmed.is_deleted.is_(False))
         if date_from:
@@ -666,7 +673,7 @@ def list_sync_complaints_as_feedback_read(
                 source_system=r.source_system,
                 internal_review=f"Rectified by: {r.rectified_by}" if r.rectified_by else None,
                 resolution_notes=r.resolution_notes,
-                received_at=ts,
+                received_at=datetime.combine(parse_date(r.complaint_date), time.min, tzinfo=IST) if parse_date(r.complaint_date) else ts,
                 resolved_at=datetime.combine(r.rectified_date, time.min, tzinfo=timezone.utc) if r.rectified_date else None,
                 created_at=ts,
                 updated_at=r.source_updated_at or r.last_synced_at or ts,

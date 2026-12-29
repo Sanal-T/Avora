@@ -63,7 +63,7 @@ def create_design(
 @router.get("/assignees")
 def list_design_assignees(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[User, Depends(require_roles(["Administrator", "Management", "Design Team"]))],
+    _: Annotated[User, Depends(require_roles(["Administrator", "Management", "Design Team", "Sales / Accounts", "Enquiry Staff"]))],
 ):
     employees = db.query(Employee).filter_by(is_active=True, department_id="designs").order_by(Employee.first_name, Employee.last_name)
     return [{"id": str(employee.id), "name": f"{employee.first_name} {employee.last_name}"} for employee in employees]
