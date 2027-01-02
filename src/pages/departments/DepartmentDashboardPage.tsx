@@ -145,9 +145,9 @@ export function DepartmentDashboardPage({
   const [serverTotal, setServerTotal] = useState(initialRecords?.total)
   const [records, setRecords] = useState<DashboardRecord[]>(initialRecords?.records || [])
   const [rawQuotations, setRawQuotations] = useState<Quotation[]>(initialRecords?.rawQuotations || [])
-  const [quotationTab, setQuotationTab] = useState<'overview' | 'sent_to_production' | 'sent_to_customer' | 'follow_up'>(() => {
+  const [quotationTab, setQuotationTab] = useState<'overview' | 'sent_to_production' | 'sent_to_customer'>(() => {
     const t = searchParams.get('tab')
-    return t === 'sent_to_production' || t === 'sent_to_customer' || t === 'follow_up' ? t : 'overview'
+    return t === 'sent_to_production' || t === 'sent_to_customer' ? t : 'overview'
   })
   const [productionEnquiries, setProductionEnquiries] = useState<ConfirmedProductionRecord[]>([])
   const [loadingProductionEnquiries, setLoadingProductionEnquiries] = useState(false)
@@ -829,7 +829,6 @@ export function DepartmentDashboardPage({
         <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
           {[
             { id: 'overview', label: 'Quotations Management' },
-            { id: 'follow_up', label: 'Follow Up' },
             { id: 'sent_to_production', label: 'Sent to Production' },
             { id: 'sent_to_customer', label: 'Sent to Customer' },
           ].map((tab) => (
@@ -911,8 +910,6 @@ export function DepartmentDashboardPage({
         stages="feedback" dateFrom={dateFrom} dateTo={dateTo} refresh={refreshTrigger} />}
       {departmentId === 'production' && productionTab === 'installation' ? (
         <WorkflowStageRegister title="Installation" stages="installation" dateFrom={dateFrom} dateTo={dateTo} refresh={refreshTrigger} />
-      ) : departmentId === 'quotations' && quotationTab === 'follow_up' ? (
-        <WorkflowStageRegister title="Quote follow up" stages="quote" filter="follow-up" dateFrom={dateFrom} dateTo={dateTo} refresh={refreshTrigger} />
       ) : showDroppedDesigns ? (
         <Card className="p-5 space-y-4 border-danger/40 bg-gradient-to-br from-danger-soft/25 via-card to-card">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-danger/20 pb-3">
